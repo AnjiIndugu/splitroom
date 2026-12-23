@@ -1,0 +1,1104 @@
+{
+  "info": {
+    "_postman_id": "c0a3fe40-cb36-4f3a-a633-25fd9da6c001",
+    "name": "SplitRoom API QA",
+    "description": "Run requests in order against a migrated and seeded SplitRoom database. This flow creates two QA rooms and leaves them in the database; use a disposable QA database. Includes host/room token boundaries, validation, idempotency, optimistic concurrency, locking, notes, and settlement checks.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:4000" },
+    { "key": "hostToken", "value": "" },
+    { "key": "roomToken", "value": "" },
+    { "key": "oldRoomToken", "value": "" },
+    { "key": "roomCode", "value": "" },
+    { "key": "participantId", "value": "" },
+    { "key": "expenseId", "value": "" },
+    { "key": "hostParticipantId", "value": "" },
+    { "key": "roomTokenHost", "value": "" },
+    { "key": "ghostId", "value": "" },
+    { "key": "roomCodeB", "value": "" },
+    { "key": "roomTokenB", "value": "" },
+    { "key": "roomTokenHostB", "value": "" },
+    { "key": "hostParticipantIdB", "value": "" },
+    { "key": "participantIdB", "value": "" },
+    { "key": "ghostIdB", "value": "" },
+    { "key": "expenseIdB", "value": "" },
+    { "key": "clientUuid", "value": "" },
+    { "key": "transferId", "value": "" },
+    { "key": "joinedParticipantId", "value": "" },
+    { "key": "joinedRoomToken", "value": "" },
+    { "key": "protectedExpenseId", "value": "" },
+    { "key": "toggleExpenseId", "value": "" },
+    { "key": "sinceCursor", "value": "" },
+    { "key": "deletedExpenseId", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "Health - database connected",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/health"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('health is successful', () => pm.response.to.have.status(200));",
+              "pm.test('database is connected', () => pm.expect(pm.response.json().data.db).to.eql('connected'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Malformed JSON - 400 INVALID_JSON",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": "{{baseUrl}}/api/rooms"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('malformed JSON receives HTTP 400', () => pm.response.to.have.status(400));",
+              "pm.test('malformed JSON has stable error code', () => pm.expect(pm.response.json().code).to.eql('INVALID_JSON'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Host login - demo seed account",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"email\":\"aarav@splitroom.dev\",\"password\":\"DemoPass123!\"}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": "{{baseUrl}}/api/auth/login"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('host login succeeds', () => pm.response.to.have.status(200));",
+              "pm.collectionVariables.set('hostToken', pm.response.json().data.token);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Host profile - JWT accepted",
+      "request": {
+        "method": "GET",
+        "auth": {
+          "type": "bearer",
+          "bearer": [{ "key": "token", "value": "{{hostToken}}", "type": "string" }]
+        },
+        "url": "{{baseUrl}}/api/auth/me"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('host JWT is accepted', () => pm.response.to.have.status(200));",
+              "pm.test('profile includes owned rooms', () => pm.expect(pm.response.json().data.rooms).to.be.an('array'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Create Room A - host participant and ghost",
+      "request": {
+        "method": "POST",
+        "auth": {
+          "type": "bearer",
+          "bearer": [{ "key": "token", "value": "{{hostToken}}", "type": "string" }]
+        },
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"title\":\"Postman QA A {{$timestamp}}\",\"initialFriends\":[\"Postman Ghost A\"]}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": "{{baseUrl}}/api/rooms"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('room is created', () => pm.response.to.have.status(201));",
+              "const data = pm.response.json().data;",
+              "pm.collectionVariables.set('roomCode', data.room.roomCode);",
+              "pm.collectionVariables.set('roomTokenHost', data.roomToken);",
+              "pm.collectionVariables.set('hostParticipantId', data.currentParticipant.id);",
+              "const ghost = data.room.participants.find((participant) => !participant.isHost);",
+              "pm.collectionVariables.set('ghostId', ghost.id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Claim Room A ghost",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": "{{baseUrl}}/api/rooms/{{roomCode}}/participants/{{ghostId}}/claim"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('ghost profile can be claimed', () => pm.response.to.have.status(200));",
+              "const data = pm.response.json().data;",
+              "pm.collectionVariables.set('participantId', data.participant.id);",
+              "pm.collectionVariables.set('oldRoomToken', data.roomToken);",
+              "pm.collectionVariables.set('roomToken', data.roomToken);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Claim host profile - 409",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/rooms/{{roomCode}}/participants/{{hostParticipantId}}/claim"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": ["pm.test('host profile cannot be claimed as a guest', () => pm.response.to.have.status(409));"]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Claim already-claimed guest - 409",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/rooms/{{roomCode}}/participants/{{ghostId}}/claim"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": ["pm.test('a claimed guest profile cannot be taken over', () => pm.response.to.have.status(409));"]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Host resets guest claim",
+      "request": {
+        "method": "POST",
+        "auth": {
+          "type": "bearer",
+          "bearer": [{ "key": "token", "value": "{{hostToken}}", "type": "string" }]
+        },
+        "url": "{{baseUrl}}/api/rooms/{{roomCode}}/participants/{{ghostId}}/reset-claim"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('room owner resets a guest claim', () => pm.response.to.have.status(200));",
+              "pm.test('guest is unclaimed', () => pm.expect(pm.response.json().data.participant.isClaimed).to.eql(false));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Reclaim reset guest profile",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/rooms/{{roomCode}}/participants/{{ghostId}}/claim"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('guest profile can be claimed after host reset', () => pm.response.to.have.status(200));",
+              "pm.collectionVariables.set('roomToken', pm.response.json().data.roomToken);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Old guest token invalidated after reset - 403",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "X-Room-Token", "value": "{{oldRoomToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"text\":\"Old token probe\"}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": "{{baseUrl}}/api/rooms/{{roomCode}}/notes"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": ["pm.test('reset claim invalidates previous device token', () => pm.response.to.have.status(403));"]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Add member - positive join",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"displayName\":\"Postman Joiner {{$timestamp}}\"}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": "{{baseUrl}}/api/rooms/{{roomCode}}/participants"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('new member joins', () => pm.response.to.have.status(201));",
+              "pm.collectionVariables.set('joinedParticipantId', pm.response.json().data.participant.id);",
+              "pm.collectionVariables.set('joinedRoomToken', pm.response.json().data.roomToken);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Create host-owned expense for mutation permission check",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": ["pm.collectionVariables.set('clientUuid', pm.variables.replaceIn('{{$guid}}'));"]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('host-owned expense is created', () => pm.response.to.have.status(201));",
+              "pm.collectionVariables.set('protectedExpenseId', pm.response.json().data.expense.id);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "X-Room-Token", "value": "{{roomTokenHost}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"clientUuid\":\"{{clientUuid}}\",\"type\":\"expense\",\"splitMode\":\"exact\",\"paidById\":\"{{hostParticipantId}}\",\"amount\":400,\"description\":\"Mutation authorization probe\",\"rawMessage\":\"Mutation authorization probe\",\"splits\":[{\"participantId\":\"{{hostParticipantId}}\",\"owedAmount\":200},{\"participantId\":\"{{participantId}}\",\"owedAmount\":200}]}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": "{{baseUrl}}/api/rooms/{{roomCode}}/expenses"
+      }
+    },
+    {
+      "name": "Unrelated member deletes another member expense - 403",
+      "request": {
+        "method": "DELETE",
+        "header": [{ "key": "X-Room-Token", "value": "{{joinedRoomToken}}" }],
+        "url": "{{baseUrl}}/api/rooms/{{roomCode}}/expenses/{{protectedExpenseId}}"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": ["pm.test('non-host non-creator non-payer cannot delete', () => pm.response.to.have.status(403));"]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Add duplicate member name - 409",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"displayName\":\"aarav\"}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": "{{baseUrl}}/api/rooms/{{roomCode}}/participants"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('case-insensitive duplicate is rejected', () => pm.response.to.have.status(409));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Get Room A - room snapshot",
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "X-Room-Token", "value": "{{roomToken}}" }],
+        "url": "{{baseUrl}}/api/rooms/{{roomCode}}"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('room snapshot is returned', () => pm.response.to.have.status(200));",
+              "pm.test('snapshot includes expenses, notes, and audit logs', () => { const data = pm.response.json().data; pm.expect(data.expenses).to.be.an('array'); pm.expect(data.notes).to.be.an('array'); pm.expect(data.auditLogs).to.be.an('array'); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Public room snapshot blocked - 401",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/rooms/{{roomCode}}"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": ["pm.test('room snapshot requires membership', () => pm.response.to.have.status(401));"]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Create Room B - IDOR target",
+      "request": {
+        "method": "POST",
+        "auth": {
+          "type": "bearer",
+          "bearer": [{ "key": "token", "value": "{{hostToken}}", "type": "string" }]
+        },
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"title\":\"Postman QA B {{$timestamp}}\",\"initialFriends\":[\"Postman Ghost B\"]}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": "{{baseUrl}}/api/rooms"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('second room is created', () => pm.response.to.have.status(201));",
+              "const data = pm.response.json().data;",
+              "pm.collectionVariables.set('roomCodeB', data.room.roomCode);",
+              "pm.collectionVariables.set('roomTokenHostB', data.roomToken);",
+              "pm.collectionVariables.set('hostParticipantIdB', data.currentParticipant.id);",
+              "pm.collectionVariables.set('ghostIdB', data.room.participants.find((participant) => !participant.isHost).id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Claim Room B ghost",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/rooms/{{roomCodeB}}/participants/{{ghostIdB}}/claim"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('second ghost is claimed', () => pm.response.to.have.status(200));",
+              "pm.collectionVariables.set('participantIdB', pm.response.json().data.participant.id);",
+              "pm.collectionVariables.set('roomTokenB', pm.response.json().data.roomToken);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Create Room B expense - IDOR target",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": ["pm.collectionVariables.set('clientUuid', pm.variables.replaceIn('{{$guid}}'));"]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('target expense is created', () => pm.response.to.have.status(201));",
+              "pm.collectionVariables.set('expenseIdB', pm.response.json().data.expense.id);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "X-Room-Token", "value": "{{roomTokenB}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"clientUuid\":\"{{clientUuid}}\",\"type\":\"expense\",\"splitMode\":\"exact\",\"paidById\":\"{{hostParticipantIdB}}\",\"amount\":200,\"description\":\"Room B target\",\"rawMessage\":\"Room B target\",\"splits\":[{\"participantId\":\"{{hostParticipantIdB}}\",\"owedAmount\":100},{\"participantId\":\"{{participantIdB}}\",\"owedAmount\":100}]}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": "{{baseUrl}}/api/rooms/{{roomCodeB}}/expenses"
+      }
+    },
+    {
+      "name": "Cross-room PATCH - 403 IDOR",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          { "key": "X-Room-Token", "value": "{{roomToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"expectedVersion\":1,\"amount\":200,\"splits\":[{\"participantId\":\"{{hostParticipantIdB}}\",\"owedAmount\":100},{\"participantId\":\"{{participantIdB}}\",\"owedAmount\":100}]}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": "{{baseUrl}}/api/rooms/{{roomCodeB}}/expenses/{{expenseIdB}}"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": ["pm.test('Room A token cannot edit Room B expense', () => pm.response.to.have.status(403));"]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Cross-room DELETE - 403 IDOR",
+      "request": {
+        "method": "DELETE",
+        "header": [{ "key": "X-Room-Token", "value": "{{roomToken}}" }],
+        "url": "{{baseUrl}}/api/rooms/{{roomCodeB}}/expenses/{{expenseIdB}}"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": ["pm.test('Room A token cannot delete Room B expense', () => pm.response.to.have.status(403));"]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Unauthenticated expense - 401",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": ["pm.collectionVariables.set('clientUuid', pm.variables.replaceIn('{{$guid}}'));"]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": ["pm.test('Room Token is required', () => pm.response.to.have.status(401));"]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"clientUuid\":\"{{clientUuid}}\",\"type\":\"expense\",\"splitMode\":\"exact\",\"paidById\":\"{{hostParticipantId}}\",\"amount\":100,\"description\":\"Missing token probe\",\"rawMessage\":\"Missing token probe\",\"splits\":[{\"participantId\":\"{{hostParticipantId}}\",\"owedAmount\":50},{\"participantId\":\"{{participantId}}\",\"owedAmount\":50}]}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": "{{baseUrl}}/api/rooms/{{roomCode}}/expenses"
+      }
+    },
+    {
+      "name": "Invalid split total - 400",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": ["pm.collectionVariables.set('clientUuid', pm.variables.replaceIn('{{$guid}}'));"]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": ["pm.test('split sum mismatch is rejected', () => pm.response.to.have.status(400));"]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "X-Room-Token", "value": "{{roomToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"clientUuid\":\"{{clientUuid}}\",\"type\":\"expense\",\"splitMode\":\"exact\",\"paidById\":\"{{hostParticipantId}}\",\"amount\":500,\"description\":\"Bad split probe\",\"rawMessage\":\"Bad split probe\",\"splits\":[{\"participantId\":\"{{hostParticipantId}}\",\"owedAmount\":225},{\"participantId\":\"{{participantId}}\",\"owedAmount\":225}]}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": "{{baseUrl}}/api/rooms/{{roomCode}}/expenses"
+      }
+    },
+    {
+      "name": "Create expense - idempotency first request",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": ["pm.collectionVariables.set('clientUuid', pm.variables.replaceIn('{{$guid}}'));"]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('first clientUuid request is created', () => pm.response.to.have.status(201));",
+              "pm.collectionVariables.set('expenseId', pm.response.json().data.expense.id);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "X-Room-Token", "value": "{{roomToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"clientUuid\":\"{{clientUuid}}\",\"type\":\"expense\",\"splitMode\":\"exact\",\"paidById\":\"{{hostParticipantId}}\",\"amount\":500,\"description\":\"Idempotency probe\",\"rawMessage\":\"Idempotency probe\",\"splits\":[{\"participantId\":\"{{hostParticipantId}}\",\"owedAmount\":250},{\"participantId\":\"{{participantId}}\",\"owedAmount\":250}]}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": "{{baseUrl}}/api/rooms/{{roomCode}}/expenses"
+      }
+    },
+    {
+      "name": "Retry same expense - idempotency 200",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "X-Room-Token", "value": "{{roomToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"clientUuid\":\"{{clientUuid}}\",\"type\":\"expense\",\"splitMode\":\"exact\",\"paidById\":\"{{hostParticipantId}}\",\"amount\":500,\"description\":\"Idempotency probe\",\"rawMessage\":\"Idempotency probe\",\"splits\":[{\"participantId\":\"{{hostParticipantId}}\",\"owedAmount\":250},{\"participantId\":\"{{participantId}}\",\"owedAmount\":250}]}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": "{{baseUrl}}/api/rooms/{{roomCode}}/expenses"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('retry is deduplicated', () => pm.response.to.have.status(200));",
+              "pm.test('retry returns the original id', () => pm.expect(pm.response.json().data.expense.id).to.eql(pm.collectionVariables.get('expenseId')));",
+              "pm.test('deduplicated flag is true', () => pm.expect(pm.response.json().data.deduplicated).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Create chat note - token author",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "X-Room-Token", "value": "{{roomToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"text\":\"Postman QA note\",\"authorId\":\"{{hostParticipantId}}\"}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": "{{baseUrl}}/api/rooms/{{roomCode}}/notes"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('note is created', () => pm.response.to.have.status(201));",
+              "pm.test('server uses the token participant as author', () => pm.expect(pm.response.json().data.authorId).to.eql(pm.collectionVariables.get('participantId')));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Edit expense - version 1 to 2",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          { "key": "X-Room-Token", "value": "{{roomToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"expectedVersion\":1,\"amount\":600,\"description\":\"Edited idempotency probe\",\"splits\":[{\"participantId\":\"{{hostParticipantId}}\",\"owedAmount\":300},{\"participantId\":\"{{participantId}}\",\"owedAmount\":300}]}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": "{{baseUrl}}/api/rooms/{{roomCode}}/expenses/{{expenseId}}"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('current version edit succeeds', () => pm.response.to.have.status(200));",
+              "pm.test('version increments', () => pm.expect(pm.response.json().data.version).to.eql(2));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Edit expense with stale version - 409",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          { "key": "X-Room-Token", "value": "{{roomToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"expectedVersion\":1,\"amount\":700,\"splits\":[{\"participantId\":\"{{hostParticipantId}}\",\"owedAmount\":350},{\"participantId\":\"{{participantId}}\",\"owedAmount\":350}]}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": "{{baseUrl}}/api/rooms/{{roomCode}}/expenses/{{expenseId}}"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": ["pm.test('stale version is rejected', () => pm.response.to.have.status(409));"]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Create equal-split expense for self-toggle",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": ["pm.collectionVariables.set('clientUuid', pm.variables.replaceIn('{{$guid}}'));"]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('equal-split expense is created', () => pm.response.to.have.status(201));",
+              "pm.collectionVariables.set('toggleExpenseId', pm.response.json().data.expense.id);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "X-Room-Token", "value": "{{roomTokenHost}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"clientUuid\":\"{{clientUuid}}\",\"type\":\"expense\",\"splitMode\":\"equal\",\"paidById\":\"{{hostParticipantId}}\",\"amount\":10.01,\"description\":\"Self toggle probe\",\"rawMessage\":\"Self toggle probe\",\"splits\":[{\"participantId\":\"{{hostParticipantId}}\",\"owedAmount\":5.01},{\"participantId\":\"{{participantId}}\",\"owedAmount\":5}]}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": "{{baseUrl}}/api/rooms/{{roomCode}}/expenses"
+      }
+    },
+    {
+      "name": "Guest excludes only self - version increments",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "X-Room-Token", "value": "{{roomToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"expectedVersion\":1}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": "{{baseUrl}}/api/rooms/{{roomCode}}/expenses/{{toggleExpenseId}}/toggle-self"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('non-creator can toggle their own split', () => pm.response.to.have.status(200));",
+              "pm.test('toggle increments the expense version', () => pm.expect(pm.response.json().data.version).to.eql(2));",
+              "pm.test('guest is excluded and conservation remains exact', () => { const data = pm.response.json().data; pm.expect(data.splits).to.have.length(1); pm.expect(data.splits[0].participantId).to.eql(pm.collectionVariables.get('hostParticipantId')); pm.expect(data.splits[0].owedAmount).to.eql(data.amount); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Guest includes self again",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "X-Room-Token", "value": "{{roomToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"expectedVersion\":2}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": "{{baseUrl}}/api/rooms/{{roomCode}}/expenses/{{toggleExpenseId}}/toggle-self"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('guest is included again', () => pm.response.to.have.status(200));",
+              "pm.test('new version and exact total are returned', () => { const data = pm.response.json().data; pm.expect(data.version).to.eql(3); pm.expect(data.splits.reduce((total, split) => total + split.owedAmount, 0)).to.eql(data.amount); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Create expense for sync tombstone",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.collectionVariables.set('sinceCursor', new Date(Date.now() - 5000).toISOString());",
+              "pm.collectionVariables.set('clientUuid', pm.variables.replaceIn('{{$guid}}'));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('sync probe expense is created', () => pm.response.to.have.status(201));",
+              "pm.collectionVariables.set('deletedExpenseId', pm.response.json().data.expense.id);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "X-Room-Token", "value": "{{roomToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"clientUuid\":\"{{clientUuid}}\",\"type\":\"expense\",\"splitMode\":\"exact\",\"paidById\":\"{{hostParticipantId}}\",\"amount\":100,\"description\":\"Sync tombstone probe\",\"rawMessage\":\"Sync tombstone probe\",\"splits\":[{\"participantId\":\"{{hostParticipantId}}\",\"owedAmount\":50},{\"participantId\":\"{{participantId}}\",\"owedAmount\":50}]}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": "{{baseUrl}}/api/rooms/{{roomCode}}/expenses"
+      }
+    },
+    {
+      "name": "Delete expense - soft delete",
+      "request": {
+        "method": "DELETE",
+        "header": [{ "key": "X-Room-Token", "value": "{{roomToken}}" }],
+        "url": "{{baseUrl}}/api/rooms/{{roomCode}}/expenses/{{deletedExpenseId}}"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": ["pm.test('expense is soft-deleted', () => pm.response.to.have.status(200));"]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Incremental sync returns deletedExpenseIds",
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "X-Room-Token", "value": "{{roomToken}}" }],
+        "url": "{{baseUrl}}/api/rooms/{{roomCode}}?since={{sinceCursor}}"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('incremental snapshot succeeds', () => pm.response.to.have.status(200));",
+              "pm.test('deleted ID is included as a tombstone', () => pm.expect(pm.response.json().data.deletedExpenseIds).to.include(pm.collectionVariables.get('deletedExpenseId')));",
+              "pm.test('deleted row is excluded from active expenses', () => pm.expect(pm.response.json().data.expenses.some((expense) => expense.id === pm.collectionVariables.get('deletedExpenseId'))).to.eql(false));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Settlement - minimum transfers",
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "X-Room-Token", "value": "{{roomToken}}" }],
+        "url": "{{baseUrl}}/api/rooms/{{roomCode}}/settlement"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('settlement summary is returned', () => pm.response.to.have.status(200));",
+              "pm.test('summary has spend, balances, and transfers', () => { const data = pm.response.json().data; pm.expect(data.totalTripSpend).to.be.a('number'); pm.expect(data.memberBalances).to.be.an('array'); pm.expect(data.transfers).to.be.an('array'); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Guest attempts to lock room - 401",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{roomToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"status\":\"LOCKED\"}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": "{{baseUrl}}/api/rooms/{{roomCode}}/settings"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": ["pm.test('room token cannot act as host JWT', () => pm.response.to.have.status(401));"]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Host locks Room A",
+      "request": {
+        "method": "PATCH",
+        "auth": {
+          "type": "bearer",
+          "bearer": [{ "key": "token", "value": "{{hostToken}}", "type": "string" }]
+        },
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"status\":\"LOCKED\"}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": "{{baseUrl}}/api/rooms/{{roomCode}}/settings"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": ["pm.test('room owner can lock the room', () => pm.response.to.have.status(200));"]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Locked room regular expense - 403",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": ["pm.collectionVariables.set('clientUuid', pm.variables.replaceIn('{{$guid}}'));"]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": ["pm.test('regular expense is rejected while locked', () => pm.response.to.have.status(403));"]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "X-Room-Token", "value": "{{roomToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"clientUuid\":\"{{clientUuid}}\",\"type\":\"expense\",\"splitMode\":\"exact\",\"paidById\":\"{{hostParticipantId}}\",\"amount\":100,\"description\":\"Locked expense\",\"rawMessage\":\"Locked expense\",\"splits\":[{\"participantId\":\"{{hostParticipantId}}\",\"owedAmount\":50},{\"participantId\":\"{{participantId}}\",\"owedAmount\":50}]}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": "{{baseUrl}}/api/rooms/{{roomCode}}/expenses"
+      }
+    },
+    {
+      "name": "Locked room settlement transfer - allowed",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": ["pm.collectionVariables.set('clientUuid', pm.variables.replaceIn('{{$guid}}'));"]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('settlement transfer is allowed while locked', () => pm.response.to.have.status(201));",
+              "pm.collectionVariables.set('transferId', pm.response.json().data.expense.id);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "X-Room-Token", "value": "{{roomToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"clientUuid\":\"{{clientUuid}}\",\"type\":\"transfer\",\"splitMode\":\"exact\",\"paidById\":\"{{hostParticipantId}}\",\"amount\":50,\"description\":\"Settlement payment\",\"rawMessage\":\"Marked settled\",\"splits\":[{\"participantId\":\"{{participantId}}\",\"owedAmount\":50}]}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": "{{baseUrl}}/api/rooms/{{roomCode}}/expenses"
+      }
+    },
+    {
+      "name": "Undo locked-room settlement - allowed",
+      "request": {
+        "method": "DELETE",
+        "header": [{ "key": "X-Room-Token", "value": "{{roomToken}}" }],
+        "url": "{{baseUrl}}/api/rooms/{{roomCode}}/expenses/{{transferId}}"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": ["pm.test('settlement transfer can be undone while locked', () => pm.response.to.have.status(200));"]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Join locked room - 403",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"displayName\":\"Late Postman Guest {{$timestamp}}\"}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": "{{baseUrl}}/api/rooms/{{roomCode}}/participants"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": ["pm.test('locked room rejects new members', () => pm.response.to.have.status(403));"]
+          }
+        }
+      ]
+    }
+  ]
+}

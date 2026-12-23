@@ -16,6 +16,7 @@ export interface Room {
   roomCode: string
   title: string
   status: RoomStatus
+  allowNewJoins?: boolean
   createdAt: string
   participants: Participant[]
 }
@@ -41,6 +42,8 @@ export interface Expense {
   editedAt?: string
   editedByName?: string
   previousAmount?: number
+  version?: number
+  createdByParticipantId?: string
 }
 
 export interface DraftExpense {
