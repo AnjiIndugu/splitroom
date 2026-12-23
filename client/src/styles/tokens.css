@@ -1,0 +1,35 @@
+:root {
+  --bg-app: #FAF9F6;
+  --bg-surface: #FFFFFF;
+  --bg-subtle: #F3F4F6;
+  --border-subtle: #E5E7EB;
+  --border-strong: #D1D5DB;
+  --text-primary: #111827;
+  --text-secondary: #4B5563;
+  --text-muted: #6B7280;
+  --ink-primary: #111827;
+  --ink-hover: #1F2937;
+  --pos-text: #059669;
+  --pos-bg: #ECFDF5;
+  --neg-text: #DC2626;
+  --neg-bg: #FEF2F2;
+  --warn-text: #D97706;
+  --warn-bg: #FFFBEB;
+
+  --accent-primary: var(--ink-primary);
+  --accent-hover: var(--ink-hover);
+  --accent-soft: var(--bg-subtle);
+  --accent-bg: var(--bg-subtle);
+  --accent-border: var(--border-strong);
+  --status-synced-bg: var(--pos-bg);
+  --status-synced-text: var(--pos-text);
+  --status-offline-bg: var(--warn-bg);
+  --status-offline-text: var(--warn-text);
+  --status-danger-bg: var(--neg-bg);
+  --status-danger-text: var(--neg-text);
+
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --shadow-card: 0 1px 3px rgba(17, 24, 39, 0.06), 0 1px 2px rgba(17, 24, 39, 0.04);
+}
