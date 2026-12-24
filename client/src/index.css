@@ -38,13 +38,15 @@ button {
 }
 
 :focus-visible {
-  outline: 2px solid var(--ink-primary);
-  outline-offset: 2px;
+  outline: 0;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.28);
 }
 
 .btn-primary,
 .btn-secondary,
-.btn-ghost {
+.btn-ghost,
+.btn-success,
+.btn-danger {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -56,17 +58,49 @@ button {
   font-weight: 600;
   line-height: 1.25;
   text-decoration: none;
-  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease,
+    color 150ms ease,
+    box-shadow 150ms ease,
+    transform 150ms ease;
 }
 
 .btn-primary {
-  border-radius: 8px;
   color: #FFFFFF;
   background: var(--ink-primary);
 }
 
 .btn-primary:hover {
   background: var(--ink-hover);
+  box-shadow: 0 4px 10px rgba(37, 99, 235, 0.18);
+  transform: translateY(-1px);
+}
+
+.btn-success {
+  border-color: var(--pos-text);
+  color: #FFFFFF;
+  background: var(--pos-text);
+}
+
+.btn-success:hover {
+  border-color: var(--pos-hover);
+  background: var(--pos-hover);
+  box-shadow: 0 4px 10px rgba(5, 150, 105, 0.18);
+  transform: translateY(-1px);
+}
+
+.btn-danger {
+  border-color: var(--neg-text);
+  color: #FFFFFF;
+  background: var(--neg-text);
+}
+
+.btn-danger:hover {
+  border-color: var(--neg-hover);
+  background: var(--neg-hover);
+  box-shadow: 0 4px 10px rgba(220, 38, 38, 0.18);
+  transform: translateY(-1px);
 }
 
 .btn-secondary {
@@ -76,7 +110,7 @@ button {
 }
 
 .btn-secondary:hover {
-  background: var(--bg-subtle);
+  background: #F1F5F9;
   border-color: var(--border-strong);
 }
 
@@ -87,10 +121,77 @@ button {
 
 .btn-ghost:hover {
   color: var(--text-primary);
-  background: var(--bg-subtle);
+  background: #F1F5F9;
+  border-color: var(--border-strong);
+}
+
+.btn-primary:active,
+.btn-secondary:active,
+.btn-ghost:active,
+.btn-success:active,
+.btn-danger:active {
+  transform: scale(0.97);
+}
+
+.btn-primary:focus-visible,
+.btn-secondary:focus-visible,
+.btn-ghost:focus-visible,
+.btn-success:focus-visible,
+.btn-danger:focus-visible {
+  outline: 0;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.28);
+}
+
+.btn-primary:disabled,
+.btn-secondary:disabled,
+.btn-ghost:disabled,
+.btn-success:disabled,
+.btn-danger:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+  transform: none;
+  box-shadow: none;
 }
 
 .currency {
   font-family: 'JetBrains Mono', monospace;
   font-variant-numeric: tabular-nums;
+}
+
+@keyframes fadeSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes modalScaleIn {
+  from {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.settlement-dialog,
+.landing-auth-dialog {
+  animation: modalScaleIn 160ms ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
 }

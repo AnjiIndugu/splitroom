@@ -876,3 +876,61 @@
     font-size: 0.7rem;
   }
 }
+
+.recent-trip-card {
+  border-color: var(--border-subtle);
+  box-shadow: var(--shadow-card);
+  transition:
+    border-color 150ms ease,
+    background-color 150ms ease,
+    box-shadow 150ms ease,
+    transform 150ms ease;
+}
+
+.recent-trip-card:hover {
+  border-color: var(--border-strong);
+  background: var(--bg-surface);
+  box-shadow: 0 3px 8px rgba(15, 23, 42, 0.07);
+  transform: translateY(-1px);
+}
+
+.action-card,
+.live-preview,
+.workspace-summary-card,
+.workspace-expenses ul,
+.error-boundary-card {
+  border-color: var(--border-subtle);
+  box-shadow: var(--shadow-card);
+}
+
+.action-tabs button {
+  transition: background-color 150ms ease, color 150ms ease, box-shadow 150ms ease;
+}
+
+.action-tabs button.is-active {
+  border-color: #BFDBFE;
+  color: var(--accent-primary);
+  background: var(--accent-soft);
+  box-shadow: none;
+}
+
+.claim-member.is-selected {
+  border-color: var(--accent-primary);
+  background: var(--accent-soft);
+}
+
+.claim-member input {
+  accent-color: var(--accent-primary);
+}
+
+.workspace-expenses li {
+  transition: background-color 150ms ease;
+}
+
+.workspace-expenses li:hover {
+  background: var(--bg-subtle);
+}
+
+.landing-auth-dialog {
+  border-color: var(--border-subtle);
+}

@@ -1753,3 +1753,160 @@
     flex-direction: column;
   }
 }
+
+.room-status-pill.is-locked {
+  color: var(--text-secondary);
+  background: #E2E8F0;
+}
+
+.sync-status-pill.is-offline:not(:disabled) {
+  border: 1px solid var(--warn-border);
+  color: var(--warn-text);
+  background: var(--warn-bg);
+}
+
+.room-code-button,
+.room-members-button,
+.room-quick-fills button,
+.ledger-download-button {
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease,
+    color 150ms ease,
+    transform 150ms ease;
+}
+
+.room-code-button:hover,
+.room-members-button:hover {
+  border-color: var(--accent-border);
+  color: var(--accent-primary);
+  background: var(--accent-soft);
+}
+
+.room-code-button:active,
+.room-quick-fills button:active {
+  transform: scale(0.97);
+}
+
+.room-quick-fills button:hover {
+  border-color: var(--accent-border);
+  color: var(--accent-primary);
+  background: var(--accent-soft);
+}
+
+.confirmed-expense-card {
+  margin: 0 0 0.45rem;
+  padding: 0.75rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-card);
+  animation: fadeSlideUp 180ms ease-out both;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.confirmed-expense-card:hover {
+  border-color: var(--border-strong);
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.07);
+}
+
+.draft-expense-card {
+  border-color: var(--border-subtle);
+  box-shadow: var(--shadow-card);
+  animation: fadeSlideUp 180ms ease-out both;
+}
+
+.room-chat-note {
+  border-left-color: var(--accent-primary);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-card);
+  animation: fadeSlideUp 180ms ease-out both;
+}
+
+.expense-card-actions button {
+  border-radius: 50%;
+  transition: background-color 150ms ease, color 150ms ease, transform 150ms ease;
+}
+
+.expense-card-actions button:active:not(:disabled) {
+  transform: scale(0.94);
+}
+
+.expense-card-actions button:first-child:hover:not(:disabled) {
+  color: var(--accent-primary);
+  background: var(--accent-soft);
+}
+
+.expense-card-actions button:nth-child(2):hover:not(:disabled),
+.settlement-close:hover {
+  color: var(--neg-text);
+  background: var(--neg-bg);
+}
+
+.ledger-kpi-card,
+.member-balance-card {
+  box-shadow: var(--shadow-card);
+}
+
+.ledger-table th {
+  background: var(--bg-subtle);
+}
+
+.ledger-table tbody tr {
+  transition: background-color 150ms ease, box-shadow 150ms ease;
+}
+
+.ledger-table tbody tr:hover {
+  background: var(--accent-soft);
+  box-shadow: inset 3px 0 var(--accent-primary);
+}
+
+.settlement-transfer-card {
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-card);
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.settlement-transfer-card:hover {
+  border-color: var(--border-strong);
+  box-shadow: 0 2px 7px rgba(15, 23, 42, 0.07);
+}
+
+.settlement-mark-button.btn-success {
+  border-color: var(--pos-text);
+  color: #FFFFFF;
+  background: var(--pos-text);
+}
+
+.settlement-mark-button.btn-success:hover {
+  border-color: var(--pos-hover);
+  color: #FFFFFF;
+  background: var(--pos-hover);
+}
+
+.settlement-close {
+  border-radius: 50%;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+
+.settlement-close:hover {
+  border-color: var(--neg-border);
+}
+
+.room-mobile-tabs {
+  box-shadow: 0 -2px 8px rgba(15, 23, 42, 0.04);
+}
+
+.room-mobile-tabs button {
+  transition: background-color 150ms ease, color 150ms ease, transform 150ms ease;
+}
+
+.room-mobile-tabs button:active {
+  transform: scale(0.97);
+}
+
+.room-mobile-tabs button.is-active {
+  color: #FFFFFF;
+  background: var(--accent-primary);
+}

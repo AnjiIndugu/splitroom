@@ -157,7 +157,7 @@ export default function SettlementModal({
                     <strong className="currency">{formatINR(transfer.amount)}</strong>
                   </div>
                   <button
-                    className="settlement-mark-button"
+                    className="settlement-mark-button btn-success"
                     type="button"
                     onClick={() => onToggleSettled(transfer)}
                   >
@@ -210,7 +210,7 @@ export default function SettlementModal({
             Share to WhatsApp
           </button>
           <button
-            className={isLocked ? 'btn-secondary' : 'btn-primary'}
+            className={isLocked ? 'btn-secondary' : 'btn-danger'}
             type="button"
             onClick={onToggleRoomLock}
           >
@@ -218,7 +218,7 @@ export default function SettlementModal({
           </button>
         </div>
         <div className="settlement-dialog-footer">
-          <button className="btn-ghost" type="button" onClick={onClose}>Done</button>
+          <button className="btn-secondary" type="button" onClick={onClose}>Done</button>
         </div>
       </section>
     </div>

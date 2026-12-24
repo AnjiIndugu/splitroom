@@ -31,9 +31,10 @@ function formatSplitSummary(expense: Expense): string {
   }
   const firstAmount = expense.splits[0].owedAmount
   const isEven = expense.splits.every((split) => split.owedAmount === firstAmount)
+  const splitCount = expense.splits.length === 1 ? '1 person' : `${expense.splits.length} ways`
   return isEven
-    ? `Split ${expense.splits.length} ways · ${formatINR(firstAmount)} each`
-    : `Split ${expense.splits.length} ways · Exact shares`
+    ? `Split ${splitCount} · ${formatINR(firstAmount)} each`
+    : `Split ${splitCount} · Exact shares`
 }
 
 function rescaleSplits(expense: Expense, amount: number): ExpenseSplit[] {
@@ -213,7 +214,7 @@ export default function ExpenseCard({
 
       <div className="expense-card-footer">
         <span className="expense-split-summary">{formatSplitSummary(expense)}</span>
-        {expense.type === 'expense' && participantId && (
+        {expense.type === 'expense' && expense.splitMode !== 'exact' && participantId && (
           <button
             className={`expense-participant-toggle${isIncluded ? ' is-included' : ''}`}
             type="button"
