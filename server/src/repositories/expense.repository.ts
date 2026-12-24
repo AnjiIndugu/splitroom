@@ -46,7 +46,7 @@ export interface ExpenseVersion {
   version: number
 }
 
-export type VersionedExpense = Expense & ExpenseVersion
+export type VersionedExpense = Expense & ExpenseVersion & { deletedAt?: string }
 
 function toIsoString(value: Date | string): string {
   return value instanceof Date ? value.toISOString() : new Date(value).toISOString()
@@ -95,6 +95,7 @@ function mapExpense(row: ExpenseRow): VersionedExpense {
       ? { previousAmount: Number(row.previous_amount) }
       : {}),
     version: row.version,
+    ...(row.deleted_at ? { deletedAt: toIsoString(row.deleted_at) } : {}),
   }
 }
 
@@ -132,17 +133,19 @@ export async function findExpenseById(
   roomId: string,
   expenseId: string,
   forUpdate = false,
+  includeDeleted = false,
 ): Promise<VersionedExpense | null> {
+  const deletedFilter = includeDeleted ? '' : 'AND e.deleted_at IS NULL'
   const result = forUpdate
     ? await client.query<ExpenseRow>(
       `${expenseSelection}
-       WHERE e.id = $1 AND e.room_id = $2 AND e.deleted_at IS NULL
+       WHERE e.id = $1 AND e.room_id = $2 ${deletedFilter}
        FOR UPDATE OF e`,
       [expenseId, roomId],
     )
     : await client.query<ExpenseRow>(
       `${expenseSelection}
-       WHERE e.id = $1 AND e.room_id = $2 AND e.deleted_at IS NULL`,
+       WHERE e.id = $1 AND e.room_id = $2 ${deletedFilter}`,
       [expenseId, roomId],
     )
   const row = result.rows[0]
@@ -296,8 +299,7 @@ export async function listDeletedRoomExpenseIds(
      FROM expenses
      WHERE room_id = $1
        AND deleted_at IS NOT NULL
-       AND $2::timestamptz IS NOT NULL
-       AND deleted_at > $2::timestamptz
+       AND ($2::timestamptz IS NULL OR deleted_at > $2::timestamptz)
      ORDER BY deleted_at ASC`,
     [roomId, since ?? null],
   )
@@ -306,36 +308,50 @@ export async function listDeletedRoomExpenseIds(
 
 export async function insertChatNote(
   client: PoolClient,
-  input: { roomId: string; authorId: string; text: string },
+  input: { roomId: string; authorId: string; clientUuid: string; text: string },
 ): Promise<{
-  id: string
-  roomId: string
-  authorId: string
-  text: string
-  createdAt: string
+  note: {
+    id: string
+    roomId: string
+    authorId: string
+    text: string
+    createdAt: string
+  }
+  inserted: boolean
 }> {
-  const result = await client.query<{
+  type NoteRow = {
     id: string
     room_id: string
     author_id: string
     text: string
     created_at: Date | string
-  }>(
-    `INSERT INTO chat_notes (room_id, author_id, text)
-     VALUES ($1, $2, $3)
+  }
+  const result = await client.query<NoteRow>(
+    `INSERT INTO chat_notes (room_id, author_id, client_uuid, text)
+     VALUES ($1, $2, $3, $4)
+     ON CONFLICT (room_id, client_uuid) WHERE client_uuid IS NOT NULL DO NOTHING
      RETURNING id, room_id, author_id, text, created_at`,
-    [input.roomId, input.authorId, input.text],
+    [input.roomId, input.authorId, input.clientUuid, input.text],
   )
-  const row = result.rows[0]
+  const inserted = result.rows[0]
+  const row = inserted ?? (await client.query<NoteRow>(
+    `SELECT id, room_id, author_id, text, created_at
+     FROM chat_notes
+     WHERE room_id = $1 AND client_uuid = $2`,
+    [input.roomId, input.clientUuid],
+  )).rows[0]
   if (!row) {
-    throw new Error('Chat note insert returned no record.')
+    throw new AppError(500, 'CHAT_NOTE_INSERT_FAILED', 'The chat note could not be saved.')
   }
   return {
-    id: row.id,
-    roomId: row.room_id,
-    authorId: row.author_id,
-    text: row.text,
-    createdAt: toIsoString(row.created_at),
+    note: {
+      id: row.id,
+      roomId: row.room_id,
+      authorId: row.author_id,
+      text: row.text,
+      createdAt: toIsoString(row.created_at),
+    },
+    inserted: inserted !== undefined,
   }
 }
 

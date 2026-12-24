@@ -1,5 +1,5 @@
-import { useState, type FormEvent } from 'react'
-import { ArrowRight, Check, ChevronRight, ReceiptText } from 'lucide-react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { ArrowRight, Check, ChevronRight, LogIn, LogOut, ReceiptText, X } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
 import type {
   Participant,
@@ -7,23 +7,49 @@ import type {
   RecentRoomSummary,
   Room,
 } from '@shared/types'
-import { mockRoom } from '../../data/mockRoom'
 import { formatINR } from '../../utils/currency'
+import {
+  ApiError,
+  addParticipant,
+  claimParticipant,
+  clearHostAuth,
+  createRoom as createCloudRoom,
+  getHostAuth,
+  getHostMe,
+  getRoomPreview,
+  getRoomSnapshot,
+  isCloudRoom,
+  loginHost,
+  markCloudRoom,
+  registerHost,
+  type HostAuth,
+  type HostRoomSummary,
+  type RoomPreview,
+} from '../../utils/api'
 import {
   getUserIdentity,
   loadRecentRooms,
   loadRoomState,
+  mergeServerSnapshot,
   saveRoomState,
   saveUserIdentity,
 } from '../../utils/storage'
 import './LandingPage.css'
 
 type LandingTab = 'create' | 'join'
+type AuthMode = 'signin' | 'register'
 
 interface HostErrors {
   tripName?: string
   name?: string
   form?: string
+}
+
+interface ClaimRoom {
+  room: Pick<Room, 'id' | 'roomCode' | 'title' | 'status' | 'participants'>
+    & { allowNewJoins?: boolean; createdAt?: string }
+  localState: PersistedRoomState | null
+  isRemote: boolean
 }
 
 const roomCodeCharacters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'
@@ -57,6 +83,7 @@ function parseFriendNames(rawNames: string, hostName: string): string[] {
 
 export default function LandingPage() {
   const navigate = useNavigate()
+  const roomLookupSequence = useRef(0)
   const [activeTab, setActiveTab] = useState<LandingTab>('create')
   const [tripName, setTripName] = useState('')
   const [hostName, setHostName] = useState('')
@@ -66,7 +93,8 @@ export default function LandingPage() {
   const [hostErrors, setHostErrors] = useState<HostErrors>({})
   const [roomLookupError, setRoomLookupError] = useState('')
   const [claimError, setClaimError] = useState('')
-  const [claimRoom, setClaimRoom] = useState<PersistedRoomState | null>(null)
+  const [claimRoom, setClaimRoom] = useState<ClaimRoom | null>(null)
+  const [isLookingUpRoom, setIsLookingUpRoom] = useState(false)
   const [selectedParticipantId, setSelectedParticipantId] = useState('')
   const [recentRoomsResult] = useState(() => {
     try {
@@ -76,42 +104,275 @@ export default function LandingPage() {
     }
   })
   const [actionError, setActionError] = useState('')
+  const [hostAuth, setHostAuth] = useState<HostAuth | null>(() => getHostAuth())
+  const [cloudRooms, setCloudRooms] = useState<HostRoomSummary[]>([])
+  const [cloudTripsError, setCloudTripsError] = useState('')
+  const [authOpen, setAuthOpen] = useState(false)
+  const [authMode, setAuthMode] = useState<AuthMode>('signin')
+  const [authName, setAuthName] = useState('')
+  const [authEmail, setAuthEmail] = useState('')
+  const [authPassword, setAuthPassword] = useState('')
+  const [authError, setAuthError] = useState('')
+  const [authBusy, setAuthBusy] = useState(false)
   const { rooms: recentRooms, error: recentError } = recentRoomsResult
 
-  function lookupRoom(code: string): void {
+  useEffect(() => {
+    if (!hostAuth) {
+      return
+    }
+
+    let active = true
+    void getHostMe()
+      .then(({ rooms }) => {
+        if (active) {
+          setCloudRooms(rooms)
+          setCloudTripsError('')
+        }
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          setCloudTripsError(errorMessage(error))
+        }
+      })
+    return () => {
+      active = false
+    }
+  }, [hostAuth])
+
+  async function lookupRoom(code: string): Promise<void> {
+    const sequence = ++roomLookupSequence.current
     const normalizedRoomCode = code.trim().toUpperCase()
     if (!/^[A-Z0-9]{6}$/.test(normalizedRoomCode)) {
       setClaimRoom(null)
       setSelectedParticipantId('')
       setRoomLookupError('')
       setClaimError('')
+      setIsLookingUpRoom(false)
       return
     }
 
+    let savedRoom: PersistedRoomState | null = null
     try {
-      const savedRoom = loadRoomState(normalizedRoomCode)
-      setClaimRoom(savedRoom)
-      setSelectedParticipantId(
-        savedRoom?.room.participants.find((participant) => !participant.isClaimed)?.id
-          ?? savedRoom?.room.participants[0]?.id
-          ?? '',
-      )
-      setRoomLookupError(savedRoom
-        ? savedRoom.room.status === 'ACTIVE'
-          ? ''
-          : 'This trip has ended and is locked.'
-        : 'No room found on this device. Local rooms cannot yet be joined from another device.')
+      savedRoom = loadRoomState(normalizedRoomCode)
+      setClaimRoom(savedRoom
+        ? { room: savedRoom.room, localState: savedRoom, isRemote: false }
+        : null)
+      setSelectedParticipantId(savedRoom?.room.participants.find(
+        (participant) => !participant.isClaimed && !participant.isHost,
+      )?.id ?? savedRoom?.room.participants[0]?.id ?? '')
+      setRoomLookupError(savedRoom && savedRoom.room.status !== 'ACTIVE'
+        ? 'This trip has ended and is locked.'
+        : savedRoom ? '' : 'Checking for this room…')
       setClaimError('')
     } catch (error) {
-      setClaimRoom(null)
       setRoomLookupError(errorMessage(error))
+    }
+
+    setIsLookingUpRoom(true)
+    try {
+      const preview = await getRoomPreview(normalizedRoomCode)
+      if (sequence !== roomLookupSequence.current) {
+        return
+      }
+      showPreviewRoom(preview, savedRoom)
+    } catch (error) {
+      if (sequence !== roomLookupSequence.current) {
+        return
+      }
+      if (error instanceof ApiError && error.status === 0) {
+        if (!savedRoom) {
+          setClaimRoom(null)
+          setRoomLookupError('No saved copy of this room is available offline.')
+        }
+      } else {
+        setRoomLookupError(errorMessage(error))
+      }
+    } finally {
+      if (sequence === roomLookupSequence.current) {
+        setIsLookingUpRoom(false)
+      }
     }
   }
 
-  function handleCreateRoom(event: FormEvent<HTMLFormElement>): void {
+  function showPreviewRoom(preview: RoomPreview, localState: PersistedRoomState | null): void {
+    const participants: Participant[] = preview.participants.map((participant) => ({
+      ...participant,
+      roomId: localState?.room.id ?? `preview-${preview.roomCode}`,
+    }))
+    const selected = participants.find(
+      (participant) => !participant.isClaimed && !participant.isHost,
+    )?.id ?? participants.find((participant) => !participant.isHost)?.id ?? ''
+    setClaimRoom({
+      room: {
+        id: localState?.room.id ?? `preview-${preview.roomCode}`,
+        roomCode: preview.roomCode,
+        title: preview.title,
+        status: preview.status,
+        allowNewJoins: preview.allowNewJoins,
+        participants,
+        ...(localState ? { createdAt: localState.room.createdAt } : {}),
+      },
+      localState,
+      isRemote: true,
+    })
+    setSelectedParticipantId(selected)
+    setRoomLookupError(preview.status === 'ACTIVE' ? '' : 'This trip has ended and is locked.')
+    setClaimError('')
+  }
+
+  function localStateFromPreview(
+    preview: RoomPreview,
+    participant: Participant,
+  ): PersistedRoomState {
+    const roomId = participant.roomId
+    return {
+      room: {
+        id: roomId,
+        roomCode: preview.roomCode,
+        title: preview.title,
+        status: preview.status,
+        allowNewJoins: preview.allowNewJoins,
+        createdAt: new Date().toISOString(),
+        participants: preview.participants.map((member) => ({
+          ...member,
+          roomId,
+        })).map((member) => member.id === participant.id ? participant : member),
+      },
+      expenses: [],
+      notes: [],
+      settledTransferIds: [],
+      lastSyncedAt: null,
+    }
+  }
+
+  async function saveJoinedCloudRoom(
+    preview: RoomPreview,
+    participant: Participant,
+  ): Promise<void> {
+    const localState = claimRoom?.localState ?? null
+    try {
+      const snapshot = await getRoomSnapshot(preview.roomCode, localState?.lastSyncedAt ?? undefined)
+      const state = mergeServerSnapshot(preview.roomCode, localState, snapshot)
+      saveRoomState(preview.roomCode, state)
+      const snapshotParticipant = state.room.participants.find(({ id }) => id === participant.id)
+      saveUserIdentity(preview.roomCode, snapshotParticipant ?? participant)
+    } catch (error) {
+      if (!(error instanceof ApiError) || error.status !== 0) {
+        throw error
+      }
+      const state = localState ?? localStateFromPreview(preview, participant)
+      saveRoomState(preview.roomCode, state)
+      saveUserIdentity(preview.roomCode, participant)
+    }
+    markCloudRoom(preview.roomCode)
+    navigate(`/room/${preview.roomCode}`)
+  }
+
+  async function handleAuthSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault()
+    setAuthBusy(true)
+    setAuthError('')
+    try {
+      const auth = authMode === 'signin'
+        ? await loginHost({ email: authEmail.trim(), password: authPassword })
+        : await registerHost({
+          name: authName.trim(),
+          email: authEmail.trim(),
+          password: authPassword,
+        })
+      setHostAuth(auth)
+      setAuthOpen(false)
+      setAuthPassword('')
+    } catch (error) {
+      setAuthError(errorMessage(error))
+    } finally {
+      setAuthBusy(false)
+    }
+  }
+
+  function handleSignOut(): void {
+    clearHostAuth()
+    setHostAuth(null)
+    setCloudRooms([])
+    setCloudTripsError('')
+  }
+
+  function openCloudRoom(room: HostRoomSummary): void {
+    markCloudRoom(room.roomCode)
+    navigate(`/room/${room.roomCode}`)
+  }
+
+  async function handleExploreDemo(): Promise<void> {
+    setActionError('')
+    if (!navigator.onLine) {
+      handleResumeRoom('GOA26X')
+      return
+    }
+    try {
+      const preview = await getRoomPreview('GOA26X')
+      const savedIdentity = getUserIdentity('GOA26X')
+      const matchingMember = preview.participants.find(
+        ({ id }) => id === savedIdentity?.id,
+      )
+      let participant: Participant
+
+      if (matchingMember && (getHostAuth() || isCloudRoom('GOA26X'))) {
+        participant = {
+          ...matchingMember,
+          roomId: `preview-${preview.roomCode}`,
+        }
+      } else {
+        const unclaimed = preview.participants.find(
+          (member) => !member.isHost && !member.isClaimed,
+        )
+        if (unclaimed) {
+          const result = await claimParticipant(preview.roomCode, unclaimed.id)
+          participant = result.participant
+        } else {
+          const guestName = `Guest ${crypto.randomUUID().slice(0, 5)}`
+          const result = await addParticipant(preview.roomCode, guestName)
+          if (!result.roomToken) {
+            throw new Error('The server did not issue a room membership token.')
+          }
+          participant = result.participant
+        }
+      }
+
+      try {
+        const snapshot = await getRoomSnapshot(preview.roomCode)
+        const state = mergeServerSnapshot(
+          preview.roomCode,
+          loadRoomState(preview.roomCode),
+          snapshot,
+        )
+        saveRoomState(preview.roomCode, state)
+        saveUserIdentity(
+          preview.roomCode,
+          state.room.participants.find(({ id }) => id === participant.id) ?? participant,
+        )
+      } catch (error) {
+        if (!(error instanceof ApiError) || error.status !== 0) {
+          throw error
+        }
+        const state = localStateFromPreview(preview, participant)
+        saveRoomState(preview.roomCode, state)
+        saveUserIdentity(preview.roomCode, participant)
+      }
+      markCloudRoom(preview.roomCode)
+      navigate('/room/GOA26X')
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 0) {
+        handleResumeRoom('GOA26X')
+      } else {
+        setActionError(errorMessage(error))
+      }
+    }
+  }
+
+  async function handleCreateRoom(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault()
     const trimmedTripName = tripName.trim()
-    const trimmedHostName = hostName.trim()
+    const trimmedHostName = hostAuth?.host.name ?? hostName.trim()
     const errors: HostErrors = {}
 
     if (!trimmedTripName) {
@@ -124,6 +385,33 @@ export default function LandingPage() {
 
     if (Object.keys(errors).length > 0) {
       return
+    }
+
+    const initialFriendNames = parseFriendNames(initialFriends, trimmedHostName)
+    if (navigator.onLine) {
+      try {
+        const cloudRoom = await createCloudRoom({
+          title: trimmedTripName,
+          displayName: trimmedHostName,
+          initialFriends: initialFriendNames,
+        })
+        const state: PersistedRoomState = {
+          room: cloudRoom.room,
+          expenses: [],
+          notes: [],
+          settledTransferIds: [],
+          lastSyncedAt: null,
+        }
+        saveRoomState(cloudRoom.room.roomCode, state)
+        saveUserIdentity(cloudRoom.room.roomCode, cloudRoom.currentParticipant)
+        navigate(`/room/${cloudRoom.room.roomCode}`)
+        return
+      } catch (error) {
+        if (!(error instanceof ApiError) || error.status !== 0) {
+          setHostErrors({ form: errorMessage(error) })
+          return
+        }
+      }
     }
 
     const code = createRoomCode()
@@ -142,7 +430,7 @@ export default function LandingPage() {
       isHost: true,
       isClaimed: true,
     }
-    const friends = parseFriendNames(initialFriends, trimmedHostName).map((displayName) => ({
+    const friends = initialFriendNames.map((displayName) => ({
       id: crypto.randomUUID(),
       roomId: room.id,
       displayName,
@@ -166,7 +454,7 @@ export default function LandingPage() {
     }
   }
 
-  function handleClaimExisting(): void {
+  async function handleClaimExisting(): Promise<void> {
     if (!claimRoom) {
       return
     }
@@ -178,12 +466,35 @@ export default function LandingPage() {
       return
     }
 
+    if (claimRoom.isRemote) {
+      try {
+        const result = await claimParticipant(roomCode, selectedParticipant.id)
+        await saveJoinedCloudRoom(
+          {
+            roomCode: claimRoom.room.roomCode,
+            title: claimRoom.room.title,
+            status: claimRoom.room.status,
+            allowNewJoins: claimRoom.room.allowNewJoins ?? true,
+            participants: claimRoom.room.participants,
+          },
+          result.participant,
+        )
+      } catch (error) {
+        setClaimError(errorMessage(error))
+      }
+      return
+    }
+
+    if (!claimRoom.localState) {
+      setClaimError('This room is not available locally.')
+      return
+    }
     const claimedParticipant = { ...selectedParticipant, isClaimed: true }
     const updatedState: PersistedRoomState = {
-      ...claimRoom,
+      ...claimRoom.localState,
       room: {
-        ...claimRoom.room,
-        participants: claimRoom.room.participants.map((participant) => (
+        ...claimRoom.localState.room,
+        participants: claimRoom.localState.room.participants.map((participant) => (
           participant.id === claimedParticipant.id ? claimedParticipant : participant
         )),
       },
@@ -198,7 +509,7 @@ export default function LandingPage() {
     }
   }
 
-  function handleJoinAsNew(event: FormEvent<HTMLFormElement>): void {
+  async function handleJoinAsNew(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault()
     if (!claimRoom) {
       return
@@ -215,18 +526,45 @@ export default function LandingPage() {
       return
     }
 
+    if (claimRoom.isRemote) {
+      try {
+        const result = await addParticipant(roomCode, trimmedName)
+        if (!result.roomToken) {
+          setClaimError('The server did not issue a room membership token.')
+          return
+        }
+        await saveJoinedCloudRoom(
+          {
+            roomCode: claimRoom.room.roomCode,
+            title: claimRoom.room.title,
+            status: claimRoom.room.status,
+            allowNewJoins: claimRoom.room.allowNewJoins ?? true,
+            participants: claimRoom.room.participants,
+          },
+          result.participant,
+        )
+      } catch (error) {
+        setClaimError(errorMessage(error))
+      }
+      return
+    }
+
+    if (!claimRoom.localState) {
+      setClaimError('This room is not available locally.')
+      return
+    }
     const participant: Participant = {
       id: crypto.randomUUID(),
-      roomId: claimRoom.room.id,
+      roomId: claimRoom.localState.room.id,
       displayName: trimmedName,
       isHost: false,
       isClaimed: true,
     }
     const updatedState: PersistedRoomState = {
-      ...claimRoom,
+      ...claimRoom.localState,
       room: {
-        ...claimRoom.room,
-        participants: [...claimRoom.room.participants, participant],
+        ...claimRoom.localState.room,
+        participants: [...claimRoom.localState.room.participants, participant],
       },
     }
 
@@ -268,11 +606,144 @@ export default function LandingPage() {
           <ReceiptText size={21} strokeWidth={1.75} aria-hidden="true" />
           <span>SplitRoom</span>
         </Link>
-        <span className="landing-status">
-          <span className="landing-status-dot" aria-hidden="true" />
-          Local-first · Works offline
-        </span>
+        <div className="landing-header-actions">
+          <span className="landing-status">
+            <span className="landing-status-dot" aria-hidden="true" />
+            Local-first · Works offline
+          </span>
+          {hostAuth
+            ? (
+              <div className="landing-host-session">
+                <span>{hostAuth.host.name}</span>
+                <button className="btn-ghost" type="button" onClick={handleSignOut}>
+                  <LogOut size={14} strokeWidth={1.75} aria-hidden="true" />
+                  Sign out
+                </button>
+              </div>
+            )
+            : (
+              <button
+                className="btn-secondary landing-auth-trigger"
+                type="button"
+                onClick={() => {
+                  setAuthMode('signin')
+                  setAuthOpen(true)
+                }}
+              >
+                <LogIn size={14} strokeWidth={1.75} aria-hidden="true" />
+                Host Sign In
+              </button>
+            )}
+        </div>
       </header>
+
+      {authOpen && (
+        <div className="landing-auth-backdrop">
+          <section
+            className="landing-auth-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="landing-auth-title"
+          >
+            <div className="landing-auth-heading">
+              <div>
+                <p className="landing-eyebrow">Host account</p>
+                <h2 id="landing-auth-title">
+                  {authMode === 'signin' ? 'Sign in' : 'Create account'}
+                </h2>
+              </div>
+              <button
+                className="settlement-close"
+                type="button"
+                aria-label="Close host sign in"
+                onClick={() => setAuthOpen(false)}
+              >
+                <X size={18} strokeWidth={1.75} aria-hidden="true" />
+              </button>
+            </div>
+            <form className="landing-auth-form" onSubmit={handleAuthSubmit}>
+              {authMode === 'register' && (
+                <label className="landing-field">
+                  Name
+                  <input
+                    autoComplete="name"
+                    value={authName}
+                    onChange={(event) => setAuthName(event.target.value)}
+                    required
+                  />
+                </label>
+              )}
+              <label className="landing-field">
+                Email
+                <input
+                  type="email"
+                  autoComplete="email"
+                  value={authEmail}
+                  onChange={(event) => setAuthEmail(event.target.value)}
+                  required
+                />
+              </label>
+              <label className="landing-field">
+                Password
+                <input
+                  type="password"
+                  autoComplete={authMode === 'signin' ? 'current-password' : 'new-password'}
+                  value={authPassword}
+                  onChange={(event) => setAuthPassword(event.target.value)}
+                  required
+                />
+              </label>
+              {authError && <p className="landing-error" role="alert">{authError}</p>}
+              <button className="btn-primary landing-submit" type="submit" disabled={authBusy}>
+                {authBusy ? 'Please wait…' : authMode === 'signin' ? 'Sign in' : 'Create account'}
+              </button>
+              <button
+                className="btn-ghost landing-auth-switch"
+                type="button"
+                onClick={() => {
+                  setAuthMode(authMode === 'signin' ? 'register' : 'signin')
+                  setAuthError('')
+                }}
+              >
+                {authMode === 'signin' ? 'Create a host account' : 'Already have an account? Sign in'}
+              </button>
+            </form>
+          </section>
+        </div>
+      )}
+
+      {hostAuth && (
+        <section className="recent-trips cloud-trips" aria-labelledby="cloud-trips-title">
+          <div className="recent-trips-heading">
+            <h2 id="cloud-trips-title">Cloud Trips</h2>
+            <span>{cloudRooms.length} hosted</span>
+          </div>
+          {cloudTripsError && <p className="landing-inline-message" role="alert">{cloudTripsError}</p>}
+          {cloudRooms.length > 0 && (
+            <div className="recent-trips-list">
+              {cloudRooms.map((room) => (
+                <button
+                  className="recent-trip-card"
+                  key={room.id}
+                  type="button"
+                  onClick={() => openCloudRoom(room)}
+                  aria-label={`Open ${room.title}, room ${room.roomCode}`}
+                >
+                  <span className="recent-trip-main">
+                    <strong>{room.title}</strong>
+                    <span className="recent-trip-code">{room.roomCode}</span>
+                  </span>
+                  <span className="recent-trip-meta">
+                    <span className="currency">{formatINR(room.totalSpend)}</span>
+                    <span>{room.memberCount} members</span>
+                  </span>
+                  <ChevronRight size={16} strokeWidth={1.75} aria-hidden="true" />
+                </button>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
 
       {recentRooms.length > 0 && (
         <section className="recent-trips" aria-labelledby="recent-trips-title">
@@ -344,7 +815,7 @@ export default function LandingPage() {
             <button
               className="demo-text-link"
               type="button"
-              onClick={() => handleResumeRoom(mockRoom.roomCode)}
+              onClick={() => void handleExploreDemo()}
             >
               Explore demo room (GOA26X)
               <ArrowRight size={15} strokeWidth={1.75} aria-hidden="true" />
@@ -389,7 +860,7 @@ export default function LandingPage() {
                 >
                   <div className="action-panel-heading">
                     <h2>Start a Trip</h2>
-                    <p>Create a room on this device. You can invite others with the room code.</p>
+                    <p>Start a room for your group. It syncs across devices when you are online.</p>
                   </div>
                   <form className="action-form" noValidate onSubmit={handleCreateRoom}>
                     <div className="landing-field">
@@ -413,12 +884,13 @@ export default function LandingPage() {
                       )}
                     </div>
                     <div className="landing-field">
-                      <label htmlFor="host-name">Your name</label>
+                      <label htmlFor="host-name">{hostAuth ? 'Host account' : 'Your name'}</label>
                       <input
                         id="host-name"
                         name="hostName"
                         autoComplete="name"
-                        value={hostName}
+                        value={hostAuth?.host.name ?? hostName}
+                        disabled={Boolean(hostAuth)}
                         onChange={(event) => {
                           setHostName(event.target.value)
                           setHostErrors({})
@@ -481,7 +953,7 @@ export default function LandingPage() {
                         onChange={(event) => {
                           const code = event.target.value.toUpperCase()
                           setRoomCode(code)
-                          lookupRoom(code)
+                          void lookupRoom(code)
                         }}
                         aria-describedby={roomLookupError ? 'room-code-error' : 'room-code-help'}
                       />
@@ -490,9 +962,9 @@ export default function LandingPage() {
                           {roomLookupError}
                         </span>
                       )}
-                      {!roomLookupError && (
+                      {!roomLookupError && !isLookingUpRoom && (
                         <span className="field-help" id="room-code-help">
-                          Rooms on this device appear automatically when the code is complete.
+                          Find a shared room online or use a saved room while offline.
                         </span>
                       )}
                     </div>

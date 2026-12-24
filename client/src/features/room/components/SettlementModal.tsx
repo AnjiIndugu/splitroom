@@ -8,6 +8,7 @@ interface SettlementModalProps {
   state: PersistedRoomState
   transfers: SettlementTransfer[]
   recordedSettlements: Expense[]
+  externalError?: string
   onToggleSettled: (transfer: SettlementTransfer) => void
   onUndoSettlement: (expenseId: string) => void
   onToggleRoomLock: () => void
@@ -23,6 +24,7 @@ export default function SettlementModal({
   state,
   transfers,
   recordedSettlements,
+  externalError,
   onToggleSettled,
   onUndoSettlement,
   onToggleRoomLock,
@@ -194,7 +196,9 @@ export default function SettlementModal({
           </section>
         )}
 
-        {actionError && <p className="settlement-action-error" role="alert">{actionError}</p>}
+        {(actionError || externalError) && (
+          <p className="settlement-action-error" role="alert">{actionError || externalError}</p>
+        )}
         {shareMessage && <p className="settlement-action-message" role="status">{shareMessage}</p>}
         <div className="settlement-action-bar">
           <button className="btn-secondary" type="button" onClick={handleDownload}>

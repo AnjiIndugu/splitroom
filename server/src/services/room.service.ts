@@ -34,6 +34,7 @@ export interface CreateRoomInput {
 export interface AddParticipantInput {
   code: string
   displayName: string
+  isGhost?: boolean
 }
 
 export interface ClaimParticipantInput {
@@ -182,9 +183,35 @@ export async function getRoomDetails(input: {
   }
 }
 
+export async function getRoomPreview(code: string): Promise<{
+  roomCode: string
+  title: string
+  status: RoomStatus
+  allowNewJoins: boolean
+  participants: Array<Pick<Participant, 'id' | 'displayName' | 'isHost' | 'isClaimed'>>
+}> {
+  const room = await findRoomByCode(code)
+  if (!room) {
+    throw new AppError(404, 'ROOM_NOT_FOUND', 'Room not found.')
+  }
+  return {
+    roomCode: room.roomCode,
+    title: room.title,
+    status: room.status,
+    allowNewJoins: room.allowNewJoins,
+    participants: room.participants.map(({ id, displayName, isHost, isClaimed }) => ({
+      id,
+      displayName,
+      isHost,
+      isClaimed,
+    })),
+  }
+}
+
 export async function addRoomParticipant(
   input: AddParticipantInput,
-): Promise<{ participant: Participant; roomToken: string }> {
+  hostAuth?: { hostId: string; name: string },
+): Promise<{ participant: Participant; roomToken?: string }> {
   const displayName = input.displayName.trim()
   const participant = await withTransaction(async (client) => {
     const room = await findRoomByCodeForUpdate(client, input.code)
@@ -194,6 +221,9 @@ export async function addRoomParticipant(
     if (room.status !== 'ACTIVE' || !room.allowNewJoins) {
       throw new AppError(403, 'ROOM_JOINING_DISABLED', 'This room is not accepting new members.')
     }
+    if (input.isGhost && (!hostAuth || room.hostId !== hostAuth.hostId)) {
+      throw new AppError(403, 'GHOST_MEMBER_FORBIDDEN', 'Only this room host can add an unclaimed member.')
+    }
     if (await findParticipantByDisplayName(client, room.id, displayName)) {
       throw new AppError(409, 'DISPLAY_NAME_TAKEN', 'That display name is already in this room.')
     }
@@ -202,28 +232,30 @@ export async function addRoomParticipant(
       roomId: room.id,
       displayName,
       isHost: false,
-      isClaimed: true,
+      isClaimed: !input.isGhost,
     })
     await insertAuditLog(client, {
       roomId: room.id,
-      actorParticipantId: newParticipant.id,
-      actorName: newParticipant.displayName,
-      action: 'PARTICIPANT_JOINED',
+      actorParticipantId: input.isGhost ? null : newParticipant.id,
+      actorName: input.isGhost ? hostAuth?.name ?? newParticipant.displayName : newParticipant.displayName,
+      action: input.isGhost ? 'PARTICIPANT_ADDED' : 'PARTICIPANT_JOINED',
       entityId: newParticipant.id,
-      details: { displayName: newParticipant.displayName },
+      details: { displayName: newParticipant.displayName, isClaimed: !input.isGhost },
     })
-    return { roomId: room.id, participant: newParticipant }
+    return { roomId: room.id, participant: newParticipant, isGhost: input.isGhost === true }
   })
 
   return {
     participant: publicParticipant(participant.participant),
-    roomToken: signRoomMemberToken({
-      roomId: participant.roomId,
-      participantId: participant.participant.id,
-      displayName: participant.participant.displayName,
-      role: 'guest',
-      claimVersion: participant.participant.claimVersion,
-    }),
+    ...(!participant.isGhost ? {
+      roomToken: signRoomMemberToken({
+        roomId: participant.roomId,
+        participantId: participant.participant.id,
+        displayName: participant.participant.displayName,
+        role: 'guest',
+        claimVersion: participant.participant.claimVersion,
+      }),
+    } : {}),
   }
 }
 
@@ -234,6 +266,9 @@ export async function claimRoomParticipant(
     const room = await findRoomByCodeForUpdate(client, input.code)
     if (!room) {
       throw new AppError(404, 'ROOM_NOT_FOUND', 'Room not found.')
+    }
+    if (room.status !== 'ACTIVE' || !room.allowNewJoins) {
+      throw new AppError(403, 'ROOM_JOINING_DISABLED', 'This room is not accepting new members.')
     }
 
     const participant = await claimParticipant(client, input.participantId, room.id)

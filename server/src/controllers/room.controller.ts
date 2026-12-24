@@ -4,6 +4,7 @@ import {
   claimRoomParticipant,
   createRoom,
   getRoomDetails,
+  getRoomPreview,
   resetRoomParticipantClaim,
   updateRoomSettings,
   type AddParticipantInput,
@@ -31,14 +32,22 @@ export const getByCode: RequestHandler = async (_req, res) => {
   sendSuccess(res, await getRoomDetails({ code: params.code, since: query.since }))
 }
 
-export const addParticipant: RequestHandler = async (_req, res) => {
+export const getPreview: RequestHandler = async (_req, res) => {
+  const { params } = getValidated<{ params: { code: string } }>(res)
+  sendSuccess(res, await getRoomPreview(params.code))
+}
+
+export const addParticipant: RequestHandler = async (req, res) => {
   const { params, body } = getValidated<{
     params: { code: string }
     body: Omit<AddParticipantInput, 'code'>
   }>(res)
   sendSuccess(
     res,
-    await addRoomParticipant({ code: params.code, displayName: body.displayName }),
+    await addRoomParticipant(
+      { code: params.code, ...body },
+      req.hostAuth ? { hostId: req.hostAuth.hostId, name: req.hostAuth.name } : undefined,
+    ),
     201,
   )
 }

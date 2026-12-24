@@ -70,9 +70,13 @@ CREATE TABLE IF NOT EXISTS chat_notes (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   room_id UUID NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
   author_id UUID NOT NULL REFERENCES participants(id),
+  client_uuid UUID,
   text TEXT NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE chat_notes
+  ADD COLUMN IF NOT EXISTS client_uuid UUID;
 
 CREATE TABLE IF NOT EXISTS room_audit_logs (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -106,3 +110,7 @@ CREATE INDEX IF NOT EXISTS idx_splits_expense
 
 CREATE INDEX IF NOT EXISTS idx_audit_room_created
   ON room_audit_logs (room_id, created_at DESC);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_notes_room_client_uuid
+  ON chat_notes (room_id, client_uuid)
+  WHERE client_uuid IS NOT NULL;

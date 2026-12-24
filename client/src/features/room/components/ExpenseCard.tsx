@@ -10,7 +10,7 @@ interface ExpenseCardProps {
   currentUserName: string
   isLocked: boolean
   onToggleParticipant: (expense: Expense, participantId: string) => void
-  onEdit: (expense: Expense, allowDuplicate?: boolean) => string | null
+  onEdit: (expense: Expense, allowDuplicate?: boolean) => string | null | Promise<string | null>
   onDelete: (expenseId: string) => void
 }
 
@@ -109,13 +109,13 @@ export default function ExpenseCard({
     setDeletePending(false)
   }
 
-  function saveEdit(event: FormEvent<HTMLFormElement>): void {
+  async function saveEdit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault()
     if (!isValidAmount || isLocked) {
       return
     }
     const roundedAmount = Math.round((trimmedAmount + Number.EPSILON) * 100) / 100
-    const warning = onEdit({
+    const warning = await onEdit({
       ...expense,
       amount: roundedAmount,
       description: description.trim(),

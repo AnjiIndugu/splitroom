@@ -4,6 +4,7 @@ import type {
   ExpenseType,
   SplitMode,
 } from '@shared/types'
+import { randomUUID } from 'node:crypto'
 import { withTransaction } from '../db/pool'
 import {
   deleteExpense as deleteExpenseRecord,
@@ -277,11 +278,14 @@ export async function deleteRoomExpense(
       throw new AppError(404, 'ROOM_NOT_FOUND', 'Room not found.')
     }
     assertCurrentRoomMember(room, roomActor)
-    const expense = await findExpenseById(client, room.id, expenseId, true)
+    const expense = await findExpenseById(client, room.id, expenseId, true, true)
     if (!expense) {
       throw new AppError(404, 'EXPENSE_NOT_FOUND', 'Expense not found in this room.')
     }
     assertExpenseMutationAllowed(expense, roomActor)
+    if (expense.deletedAt) {
+      return { deletedId: expense.id }
+    }
     if (room.status !== 'ACTIVE' && expense.type !== 'transfer') {
       throw new AppError(403, 'ROOM_LOCKED', 'Only settlement transfers can be removed from a locked room.')
     }
@@ -385,6 +389,7 @@ export async function createRoomNote(
   code: string,
   text: string,
   actor: RoomMemberActor | undefined,
+  clientUuid: string = randomUUID(),
 ): Promise<{
   id: string
   roomId: string
@@ -407,19 +412,26 @@ export async function createRoomNote(
       throw new AppError(403, 'ROOM_MEMBER_INVALID', 'This room membership is no longer valid.')
     }
 
-    const note = await insertChatNote(client, {
+    const result = await insertChatNote(client, {
       roomId: room.id,
       authorId: participant.id,
+      clientUuid,
       text,
     })
-    await insertAuditLog(client, {
-      roomId: room.id,
-      actorParticipantId: participant.id,
-      actorName: participant.displayName,
-      action: 'CREATE_NOTE',
-      entityId: note.id,
-      details: { noteId: note.id },
-    })
-    return note
+    if (!result.inserted
+      && (result.note.authorId !== participant.id || result.note.text !== text)) {
+      throw new AppError(409, 'CHAT_NOTE_IDEMPOTENCY_CONFLICT', 'This note identifier was already used for a different message.')
+    }
+    if (result.inserted) {
+      await insertAuditLog(client, {
+        roomId: room.id,
+        actorParticipantId: participant.id,
+        actorName: participant.displayName,
+        action: 'CREATE_NOTE',
+        entityId: result.note.id,
+        details: { noteId: result.note.id },
+      })
+    }
+    return result.note
   })
 }

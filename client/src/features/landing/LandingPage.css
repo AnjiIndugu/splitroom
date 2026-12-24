@@ -560,6 +560,102 @@
   padding: 3rem 1.5rem;
 }
 
+.landing-header-actions,
+.landing-host-session {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+}
+
+.landing-host-session > span {
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.landing-host-session .btn-ghost,
+.landing-auth-trigger {
+  min-height: 2rem;
+  padding: 0.4rem 0.65rem;
+  font-size: 0.7rem;
+}
+
+.landing-auth-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.landing-auth-backdrop {
+  position: fixed;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: rgb(17 24 39 / 38%);
+  inset: 0;
+}
+
+.landing-auth-dialog {
+  width: min(100%, 25rem);
+  padding: 1.25rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  box-shadow: 0 1.25rem 3rem rgb(17 24 39 / 18%);
+}
+
+.landing-auth-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1.1rem;
+}
+
+.landing-auth-heading h2 {
+  margin: 0.35rem 0 0;
+  color: var(--ink-primary);
+  font-size: 1.2rem;
+  letter-spacing: -0.035em;
+}
+
+.landing-auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+}
+
+.landing-auth-form .landing-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  color: var(--text-secondary);
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.landing-auth-form .landing-field input {
+  width: 100%;
+  min-height: 2.7rem;
+  padding: 0.6rem 0.72rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  color: var(--text-primary);
+  background: var(--bg-surface);
+  font-size: 0.82rem;
+}
+
+.landing-auth-switch {
+  align-self: center;
+  font-size: 0.7rem;
+}
+
+.landing-inline-message {
+  color: var(--neg-text);
+  font-size: 0.72rem;
+}
+
 .workspace-heading {
   display: flex;
   align-items: center;
@@ -711,6 +807,14 @@
     font-size: 0.68rem;
   }
 
+  .landing-header-actions {
+    gap: 0.45rem;
+  }
+
+  .landing-status {
+    display: none;
+  }
+
   .recent-trips {
     padding: 1rem 1rem 0;
   }
@@ -764,9 +868,8 @@
 }
 
 @media (max-width: 380px) {
-  .landing-status {
-    gap: 0.35rem;
-    font-size: 0.62rem;
+  .landing-host-session > span {
+    display: none;
   }
 
   .action-tabs button {

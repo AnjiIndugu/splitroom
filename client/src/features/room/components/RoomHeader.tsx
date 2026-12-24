@@ -7,9 +7,10 @@ interface RoomHeaderProps {
   room: Room
   offlineMode: boolean
   pendingCount: number
+  syncStatusText: string
   onOfflineModeChange: (enabled: boolean) => void
   participants: Participant[]
-  onAddGhostMember: (displayName: string) => boolean
+  onAddGhostMember: (displayName: string) => boolean | Promise<boolean>
   onOpenSettlements: () => void
 }
 
@@ -17,6 +18,7 @@ export default function RoomHeader({
   room,
   offlineMode,
   pendingCount,
+  syncStatusText,
   onOfflineModeChange,
   participants,
   onAddGhostMember,
@@ -78,14 +80,14 @@ export default function RoomHeader({
     }
   }
 
-  function addGhostMember(event: FormEvent<HTMLFormElement>): void {
+  async function addGhostMember(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault()
     const name = newMemberName.trim()
     if (!name) {
       setMemberError('Enter a name to add.')
       return
     }
-    if (onAddGhostMember(name)) {
+    if (await onAddGhostMember(name)) {
       setNewMemberName('')
       setMemberError('')
     } else {
@@ -180,18 +182,18 @@ export default function RoomHeader({
 
       <div className="room-header-actions">
         <button
-          className={`sync-status-pill${offlineMode ? ' is-offline' : ''}`}
+          className={`sync-status-pill${syncStatusText.startsWith('Offline') || offlineMode ? ' is-offline' : ''}`}
           type="button"
           disabled={room.status !== 'ACTIVE'}
           onClick={() => onOfflineModeChange(!offlineMode)}
           aria-pressed={offlineMode}
           aria-label={offlineMode
-            ? `Offline mode enabled. ${pendingCount} pending expenses. Click to turn off simulation.`
-            : 'Saved on device. Click to simulate offline mode.'}
+            ? `Offline mode enabled. ${pendingCount} pending changes. Click to turn off simulation.`
+            : `${syncStatusText}. Click to simulate offline mode.`}
           title="Toggle simulated offline mode"
         >
           <span className="sync-status-dot" aria-hidden="true" />
-          {offlineMode ? `Offline mode · ${pendingCount} pending` : 'Saved on device'}
+          {offlineMode ? `Offline · ${pendingCount} pending` : syncStatusText}
         </button>
         <button
           className="btn-primary room-settle-button"

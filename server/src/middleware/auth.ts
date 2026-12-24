@@ -54,8 +54,9 @@ export const optionalHostAuth: RequestHandler = (req, _res, next) => {
 
 export const requireRoomMember: RequestHandler = async (req, res, next) => {
   try {
-    const token = req.get('X-Room-Token')?.trim() || bearerToken(req)
-    if (!token) {
+    const roomToken = req.get('X-Room-Token')?.trim()
+    const authorizationToken = bearerToken(req)
+    if (!roomToken && !authorizationToken) {
       throw new AppError(401, 'ROOM_AUTH_REQUIRED', 'Room membership is required.')
     }
 
@@ -69,7 +70,35 @@ export const requireRoomMember: RequestHandler = async (req, res, next) => {
       throw new AppError(404, 'ROOM_NOT_FOUND', 'Room not found.')
     }
 
-    const claims = verifyRoomMemberToken(token)
+    if (!roomToken && authorizationToken) {
+      let hostClaims: ReturnType<typeof verifyHostToken> | null = null
+      try {
+        hostClaims = verifyHostToken(authorizationToken)
+      } catch {
+        hostClaims = null
+      }
+      if (hostClaims) {
+        if (room.hostId !== hostClaims.hostId) {
+          throw new AppError(403, 'ROOM_OWNER_REQUIRED', 'Only the owner can access this room with host credentials.')
+        }
+        const hostParticipant = room.participants.find(({ isHost }) => isHost)
+        if (!hostParticipant) {
+          throw new AppError(403, 'ROOM_MEMBER_INVALID', 'The room host profile is unavailable.')
+        }
+        req.roomAuth = {
+          role: 'host',
+          roomId: room.id,
+          participantId: hostParticipant.id,
+          displayName: hostParticipant.displayName,
+          claimVersion: hostParticipant.claimVersion,
+        }
+        res.locals.targetRoom = room
+        next()
+        return
+      }
+    }
+
+    const claims = verifyRoomMemberToken(roomToken ?? authorizationToken ?? '')
     if (claims.roomId !== room.id) {
       throw new AppError(403, 'ROOM_TOKEN_SCOPE_MISMATCH', 'This token cannot access that room.')
     }

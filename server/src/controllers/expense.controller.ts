@@ -61,10 +61,14 @@ export const removeExpense: RequestHandler = async (req, res) => {
 export const createNote: RequestHandler = async (req, res) => {
   const { params, body } = getValidated<{
     params: { code: string }
-    body: { text: string }
+    body: { text: string; clientUuid?: string }
   }>(res)
   if (!req.roomAuth) {
     throw new AppError(401, 'ROOM_AUTH_REQUIRED', 'Room membership is required.')
   }
-  sendSuccess(res, await createRoomNote(params.code, body.text, req.roomAuth), 201)
+  sendSuccess(
+    res,
+    await createRoomNote(params.code, body.text, req.roomAuth, body.clientUuid),
+    201,
+  )
 }

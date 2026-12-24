@@ -6,6 +6,7 @@ import {
   claimParticipant,
   create,
   getByCode,
+  getPreview,
   getSettlement,
   resetParticipantClaim,
   updateSettings,
@@ -38,10 +39,12 @@ const sinceQuery = z.object({
 
 const joinBody = z.object({
   displayName: z.string().trim().min(1).max(80),
+  isGhost: z.boolean().optional(),
 })
 
 const noteBody = z.object({
   text: z.string().trim().min(1).max(2000),
+  clientUuid: z.string().uuid().optional(),
 })
 
 const claimParams = roomCodeParams.extend({
@@ -62,6 +65,12 @@ router.post(
   optionalHostAuth,
   validate({ body: createRoomSchema }),
   create,
+)
+router.get(
+  '/:code/preview',
+  roomLookupLimiter,
+  validate({ params: roomCodeParams }),
+  getPreview,
 )
 router.get(
   '/:code',
@@ -89,6 +98,7 @@ router.post(
   roomLookupLimiter,
   apiMutationLimiter,
   validate({ params: roomCodeParams, body: joinBody }),
+  optionalHostAuth,
   addParticipant,
 )
 router.post(

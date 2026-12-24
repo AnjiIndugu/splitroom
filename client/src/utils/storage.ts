@@ -9,6 +9,18 @@ import type {
   RoomStatus,
   SettlementTransfer,
 } from '@shared/types'
+import type { RoomSnapshot } from './api'
+import {
+  getExpenseIdMappings,
+  getOutbox,
+  pendingExpenseIds,
+  pendingCreateUuids,
+} from './outbox'
+export {
+  clearRoomToken,
+  getRoomToken,
+  saveRoomToken,
+} from './api'
 import { createMockRoomState } from '../data/mockRoom'
 
 const RECENT_ROOMS_KEY = 'splitroom_recent_rooms'
@@ -532,4 +544,84 @@ export function getUserIdentity(roomCode: string): Participant | null {
 
 export function saveUserIdentity(roomCode: string, participant: Participant): void {
   localStorage.setItem(identityStorageKey(roomCode), JSON.stringify(participant))
+}
+
+export function mergeServerSnapshot(
+  roomCode: string,
+  current: PersistedRoomState | null,
+  snapshot: RoomSnapshot,
+): PersistedRoomState {
+  const compatibleCurrent = current?.room.id === snapshot.room.id ? current : null
+  const state: PersistedRoomState = compatibleCurrent ?? {
+    room: snapshot.room,
+    expenses: [],
+    notes: [],
+    settledTransferIds: [],
+    lastSyncedAt: null,
+  }
+  const queuedExpenseIds = pendingExpenseIds(roomCode)
+  const queuedCreateUuids = pendingCreateUuids(roomCode)
+  const queuedDeletes = new Set<string>()
+  for (const item of getOutbox(roomCode)) {
+    if (item.type === 'delete_expense') {
+      queuedDeletes.add(item.payload.expenseId)
+    }
+  }
+  const mergedExpenses = new Map(state.expenses.map((expense) => [expense.id, expense]))
+  const expenseIdMappings = getExpenseIdMappings(roomCode)
+  for (const [clientUuid, serverId] of expenseIdMappings) {
+    const localExpense = [...mergedExpenses.values()].find(
+      (expense) => expense.clientUuid === clientUuid,
+    )
+    if (localExpense && localExpense.id !== serverId) {
+      mergedExpenses.delete(localExpense.id)
+      mergedExpenses.set(serverId, { ...localExpense, id: serverId })
+    }
+  }
+
+  for (const expense of snapshot.expenses) {
+    const localMatch = [...mergedExpenses.values()].find(
+      (localExpense) => localExpense.clientUuid === expense.clientUuid,
+    )
+    if (localMatch && localMatch.id !== expense.id) {
+      mergedExpenses.delete(localMatch.id)
+    }
+    if (queuedDeletes.has(expense.id)) {
+      mergedExpenses.delete(expense.id)
+    } else if (!(queuedExpenseIds.has(expense.id)
+      && localMatch?.syncStatus === 'pending_offline')) {
+      mergedExpenses.set(expense.id, expense)
+    }
+  }
+
+  for (const deletedId of snapshot.deletedExpenseIds) {
+    if (!queuedExpenseIds.has(deletedId)) {
+      mergedExpenses.delete(deletedId)
+    }
+  }
+  for (const expense of state.expenses) {
+    if (expense.syncStatus === 'pending_offline'
+      && queuedCreateUuids.has(expense.clientUuid)
+      && ![...mergedExpenses.values()].some(
+        (serverExpense) => serverExpense.clientUuid === expense.clientUuid,
+      )) {
+      mergedExpenses.set(expense.id, expense)
+    }
+  }
+
+  const mergedNotes = new Map(state.notes.map((note) => [note.id, note]))
+  for (const note of snapshot.notes) {
+    mergedNotes.set(note.id, note)
+  }
+  const updatedState: PersistedRoomState = {
+    ...state,
+    room: snapshot.room,
+    expenses: [...mergedExpenses.values()]
+      .filter((expense) => !queuedDeletes.has(expense.id))
+      .sort((left, right) => Date.parse(left.createdAt) - Date.parse(right.createdAt)),
+    notes: [...mergedNotes.values()]
+      .sort((left, right) => Date.parse(left.createdAt) - Date.parse(right.createdAt)),
+    lastSyncedAt: snapshot.serverTime,
+  }
+  return updatedState
 }
