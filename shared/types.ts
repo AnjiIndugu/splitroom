@@ -13,6 +13,7 @@ export interface Participant {
 
 export interface Room {
   id: string
+  hostId?: string | null
   roomCode: string
   title: string
   status: RoomStatus

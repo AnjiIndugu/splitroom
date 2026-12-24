@@ -76,14 +76,16 @@ export const updateSettings: RequestHandler = async (req, res) => {
     params: Pick<UpdateRoomSettingsInput, 'code'>
     body: Omit<UpdateRoomSettingsInput, 'code'>
   }>(res)
-  if (!req.hostAuth) {
-    throw new AppError(401, 'HOST_AUTH_REQUIRED', 'Host authentication is required.')
-  }
   sendSuccess(
     res,
     await updateRoomSettings(
       { code: params.code, ...body },
-      { hostId: req.hostAuth.hostId, name: req.hostAuth.name },
+      {
+        hostAuth: req.hostAuth
+          ? { hostId: req.hostAuth.hostId, name: req.hostAuth.name }
+          : undefined,
+        roomAuth: req.roomAuth,
+      },
     ),
   )
 }

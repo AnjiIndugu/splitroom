@@ -48,6 +48,17 @@ export interface UpdateRoomSettingsInput {
   allowNewJoins?: boolean
 }
 
+interface RoomSettingsAuthorization {
+  hostAuth?: { hostId: string; name: string }
+  roomAuth?: {
+    role: 'host' | 'guest'
+    roomId: string
+    participantId: string
+    displayName: string
+    claimVersion: number
+  }
+}
+
 function publicParticipant(participant: RoomMemberRecord): Participant {
   const { claimVersion: _claimVersion, ...publicRecord } = participant
   return publicRecord
@@ -56,6 +67,7 @@ function publicParticipant(participant: RoomMemberRecord): Participant {
 function publicRoom(room: RoomRecord): Room {
   return {
     id: room.id,
+    hostId: room.hostId,
     roomCode: room.roomCode,
     title: room.title,
     status: room.status,
@@ -344,14 +356,33 @@ export async function resetRoomParticipantClaim(
 
 export async function updateRoomSettings(
   input: UpdateRoomSettingsInput,
-  hostAuth: { hostId: string; name: string },
+  authorization: RoomSettingsAuthorization,
 ): Promise<Room> {
+  if (!authorization.hostAuth && !authorization.roomAuth) {
+    throw new AppError(401, 'HOST_AUTH_REQUIRED', 'Host authentication is required.')
+  }
+
   return withTransaction(async (client) => {
     const room = await findRoomByCodeForUpdate(client, input.code)
     if (!room) {
       throw new AppError(404, 'ROOM_NOT_FOUND', 'Room not found.')
     }
-    if (room.hostId !== hostAuth.hostId) {
+   const hostParticipant = room.participants.find(({ isHost }) => isHost) ?? null
+    const isAccountHost = Boolean(
+      authorization.hostAuth?.hostId
+      && room.hostId
+      && authorization.hostAuth.hostId === room.hostId,
+    )
+    const isRoomTokenHost = authorization.roomAuth?.role === 'host'
+      && authorization.roomAuth.roomId === room.id
+      && hostParticipant !== null
+      && hostParticipant.roomId === room.id
+      && hostParticipant.id === authorization.roomAuth.participantId
+      && hostParticipant.isHost
+      && hostParticipant.isClaimed
+      && hostParticipant.claimVersion === authorization.roomAuth.claimVersion
+      && hostParticipant.displayName === authorization.roomAuth.displayName
+    if (!isAccountHost && !isRoomTokenHost) {
       throw new AppError(403, 'ROOM_SETTINGS_FORBIDDEN', 'Only the room owner can change these settings.')
     }
 
@@ -361,7 +392,6 @@ export async function updateRoomSettings(
       input.status ?? null,
       input.allowNewJoins ?? null,
     )
-    const hostParticipant = await findHostParticipant(client, room.id)
     const details: Record<string, string | boolean> = {}
     if (input.status !== undefined) {
       details.status = input.status
@@ -372,7 +402,9 @@ export async function updateRoomSettings(
     await insertAuditLog(client, {
       roomId: room.id,
       actorParticipantId: hostParticipant?.id ?? null,
-      actorName: hostAuth.name,
+      actorName: isAccountHost
+        ? authorization.hostAuth?.name ?? hostParticipant?.displayName ?? 'Host'
+        : hostParticipant?.displayName ?? 'Host',
       action: 'ROOM_SETTINGS_UPDATED',
       entityId: room.id,
       details,

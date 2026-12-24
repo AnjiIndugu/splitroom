@@ -11,8 +11,13 @@ import {
   resetParticipantClaim,
   updateSettings,
 } from '../controllers/room.controller'
-import { requireHostAuth, optionalHostAuth, requireRoomMember } from '../middleware/auth'
-import { apiMutationLimiter, roomLookupLimiter } from '../middleware/rateLimit'
+import {
+  requireHostAuth,
+  optionalHostAuth,
+  optionalRoomAuth,
+  requireRoomMember,
+} from '../middleware/auth'
+import { apiMutationLimiter, roomLookupLimiter, roomReadLimiter } from '../middleware/rateLimit'
 import { validate } from '../middleware/validate'
 import { expenseRouter } from './expense.routes'
 
@@ -74,16 +79,16 @@ router.get(
 )
 router.get(
   '/:code',
-  roomLookupLimiter,
   validate({ params: roomCodeParams, query: sinceQuery }),
   requireRoomMember,
+  roomReadLimiter,
   getByCode,
 )
 router.get(
   '/:code/settlement',
-  roomLookupLimiter,
   validate({ params: roomCodeParams }),
   requireRoomMember,
+  roomReadLimiter,
   getSettlement,
 )
 router.post(
@@ -118,7 +123,8 @@ router.post(
 router.patch(
   '/:code/settings',
   apiMutationLimiter,
-  requireHostAuth,
+  optionalHostAuth,
+  optionalRoomAuth,
   validate({ params: roomCodeParams, body: settingsBody }),
   updateSettings,
 )

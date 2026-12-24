@@ -9,9 +9,10 @@ interface SettlementModalProps {
   transfers: SettlementTransfer[]
   recordedSettlements: Expense[]
   externalError?: string
-  onToggleSettled: (transfer: SettlementTransfer) => void
-  onUndoSettlement: (expenseId: string) => void
-  onToggleRoomLock: () => void
+  isHost?: boolean
+  onToggleSettled: (transfer: SettlementTransfer) => void | Promise<void>
+  onUndoSettlement: (expenseId: string) => void | Promise<void>
+  onToggleRoomLock: () => void | Promise<void>
   onClose: () => void
 }
 
@@ -25,6 +26,7 @@ export default function SettlementModal({
   transfers,
   recordedSettlements,
   externalError,
+  isHost = true,
   onToggleSettled,
   onUndoSettlement,
   onToggleRoomLock,
@@ -32,6 +34,8 @@ export default function SettlementModal({
 }: SettlementModalProps) {
   const [shareMessage, setShareMessage] = useState('')
   const [actionError, setActionError] = useState('')
+  const [busyKey, setBusyKey] = useState<string | null>(null)
+  const busyRef = useRef(false)
   const dialogRef = useRef<HTMLElement>(null)
 
   useEffect(() => {
@@ -111,7 +115,28 @@ export default function SettlementModal({
     }
   }
 
+  async function runBusyAction(
+    key: string,
+    action: () => void | Promise<void>,
+  ): Promise<void> {
+    if (busyRef.current) {
+      return
+    }
+    busyRef.current = true
+    setBusyKey(key)
+    setActionError('')
+    try {
+      await action()
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : 'Could not complete the action.')
+    } finally {
+      busyRef.current = false
+      setBusyKey(null)
+    }
+  }
+
   const isLocked = state.room.status === 'LOCKED'
+  const isBusy = busyKey !== null
 
   return (
     <div className="settlement-backdrop">
@@ -159,10 +184,14 @@ export default function SettlementModal({
                   <button
                     className="settlement-mark-button btn-success"
                     type="button"
-                    onClick={() => onToggleSettled(transfer)}
+                    disabled={isBusy}
+                    onClick={() => void runBusyAction(
+                      `settle:${transfer.id}`,
+                      () => onToggleSettled(transfer),
+                    )}
                   >
                     <Check size={14} strokeWidth={1.75} aria-hidden="true" />
-                    Mark as Settled
+                    {busyKey === `settle:${transfer.id}` ? 'Settling…' : 'Mark as Settled'}
                   </button>
                 </li>
               ))}
@@ -186,9 +215,13 @@ export default function SettlementModal({
                   <button
                     className="settlement-mark-button"
                     type="button"
-                    onClick={() => onUndoSettlement(expense.id)}
+                    disabled={isBusy}
+                    onClick={() => void runBusyAction(
+                      `undo:${expense.id}`,
+                      () => onUndoSettlement(expense.id),
+                    )}
                   >
-                    Undo
+                    {busyKey === `undo:${expense.id}` ? 'Undoing…' : 'Undo'}
                   </button>
                 </li>
               ))}
@@ -209,13 +242,20 @@ export default function SettlementModal({
             <Share2 size={15} strokeWidth={1.75} aria-hidden="true" />
             Share to WhatsApp
           </button>
-          <button
-            className={isLocked ? 'btn-secondary' : 'btn-danger'}
-            type="button"
-            onClick={onToggleRoomLock}
-          >
-            {isLocked ? 'Unlock Room' : 'End Trip & Lock Room'}
-          </button>
+          {isHost
+            ? (
+              <button
+                className={isLocked ? 'btn-secondary' : 'btn-danger'}
+                type="button"
+                disabled={isBusy}
+                onClick={() => void runBusyAction('room-lock', onToggleRoomLock)}
+              >
+                {busyKey === 'room-lock'
+                  ? 'Updating…'
+                  : isLocked ? 'Unlock Room' : 'End Trip & Lock Room'}
+              </button>
+            )
+            : <p className="settlement-host-note">Only the trip host can lock this room.</p>}
         </div>
         <div className="settlement-dialog-footer">
           <button className="btn-secondary" type="button" onClick={onClose}>Done</button>

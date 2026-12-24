@@ -17,4 +17,5 @@ function createLimiter(limit: number) {
 
 export const authLimiter = createLimiter(15)
 export const roomLookupLimiter = createLimiter(30)
+export const roomReadLimiter = createLimiter(300)
 export const apiMutationLimiter = createLimiter(120)

@@ -10,7 +10,10 @@ const router = Router()
 const registerSchema = z.object({
   name: z.string().trim().min(1).max(80),
   email: z.string().trim().email().max(254).transform((email) => email.toLowerCase()),
-  password: z.string().min(8).max(128),
+  password: z.string()
+    .min(8)
+    .max(128)
+    .regex(/^(?=.*[A-Za-z])(?=.*\d).+$/, 'Password must include at least one letter and one number.'),
 })
 
 const loginSchema = z.object({

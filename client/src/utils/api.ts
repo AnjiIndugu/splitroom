@@ -101,7 +101,7 @@ export interface ApiExpenseResult {
   deduplicated?: boolean
 }
 
-type AuthMode = 'none' | 'host' | 'optional-host' | 'room'
+type AuthMode = 'none' | 'host' | 'optional-host' | 'room' | 'room-settings'
 
 export class ApiError extends Error {
   readonly status: number
@@ -214,6 +214,17 @@ async function request<T>(
     headers.set('Authorization', `Bearer ${hostAuth.token}`)
   } else if (authMode === 'host') {
     throw new ApiError(401, 'HOST_AUTH_REQUIRED', 'Sign in as the room host to continue.')
+  } else if (authMode === 'room-settings' && roomCode) {
+    const roomToken = getRoomToken(roomCode)
+    if (roomToken) {
+      headers.set('X-Room-Token', roomToken)
+    }
+    if (hostAuth) {
+      headers.set('Authorization', `Bearer ${hostAuth.token}`)
+    }
+    if (!roomToken && !hostAuth) {
+      throw new ApiError(401, 'ROOM_AUTH_REQUIRED', 'Join this room as its host before changing settings.')
+    }
   } else if (authMode === 'room' && roomCode) {
     const roomToken = getRoomToken(roomCode)
     if (roomToken) {
@@ -363,7 +374,7 @@ export function updateRoomSettings(
   return request<Room>(`/rooms/${codePath(roomCode)}/settings`, {
     method: 'PATCH',
     body: jsonBody(settings),
-  }, 'host')
+  }, 'room-settings', roomCode)
 }
 
 export function createExpense(

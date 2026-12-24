@@ -180,6 +180,10 @@ export default function RoomWorkspace() {
   const [remoteTransfers, setRemoteTransfers] = useState<SettlementTransfer[] | null>(null)
 
   const participants = roomState?.room.participants ?? EMPTY_PARTICIPANTS
+  const activeParticipant = participants.find(({ id }) => id === identity?.id)
+  const isCurrentUserHost = activeParticipant?.isHost === true
+    || Boolean(roomState?.room.hostId
+      && getHostAuth()?.host.id === roomState.room.hostId)
   const currentParticipantId = participants.find(({ id }) => id === identity?.id)?.id
     ?? participants.find(({ isHost }) => isHost)?.id
     ?? participants[0]?.id
@@ -344,7 +348,7 @@ export default function RoomWorkspace() {
       void syncRoomFromServer(true)
     }
     const handleOffline = (): void => setNetworkOnline(false)
-    const intervalId = window.setInterval(refresh, 15000)
+    const intervalId = window.setInterval(refresh, 30000)
     document.addEventListener('visibilitychange', refresh)
     window.addEventListener('online', handleOnline)
     window.addEventListener('offline', handleOffline)
@@ -869,12 +873,12 @@ export default function RoomWorkspace() {
     if (!roomState) {
       return
     }
+    if (!isCurrentUserHost) {
+      setStorageError('Only the trip host can lock or unlock this room.')
+      return
+    }
     const status = roomState.room.status === 'LOCKED' ? 'ACTIVE' : 'LOCKED'
     if (isCloud) {
-      if (!getHostAuth()) {
-        setStorageError('Only the signed-in host can lock or unlock this cloud room.')
-        return
-      }
       if (!navigator.onLine || !networkOnline || offlineMode) {
         setStorageError('Reconnect to change cloud room settings.')
         return
@@ -1131,6 +1135,7 @@ export default function RoomWorkspace() {
           onToggleSettled={handleToggleSettled}
           onUndoSettlement={handleUndoSettlement}
           onToggleRoomLock={handleToggleRoomLock}
+          isHost={isCurrentUserHost}
           onClose={() => setIsSettlementOpen(false)}
         />
       )}

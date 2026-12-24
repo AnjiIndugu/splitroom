@@ -52,6 +52,28 @@ export const optionalHostAuth: RequestHandler = (req, _res, next) => {
   }
 }
 
+export const optionalRoomAuth: RequestHandler = (req, _res, next) => {
+  const roomToken = req.get('X-Room-Token')?.trim()
+  if (!roomToken) {
+    next()
+    return
+  }
+
+  try {
+    const claims = verifyRoomMemberToken(roomToken)
+    req.roomAuth = {
+      role: claims.role,
+      roomId: claims.roomId,
+      participantId: claims.participantId,
+      displayName: claims.displayName,
+      claimVersion: claims.claimVersion,
+    }
+    next()
+  } catch (error) {
+    next(error)
+  }
+}
+
 export const requireRoomMember: RequestHandler = async (req, res, next) => {
   try {
     const roomToken = req.get('X-Room-Token')?.trim()

@@ -133,7 +133,7 @@ function writeOutbox(roomCode: string, items: OutboxItem[]): void {
 
 function rememberExpenseId(roomCode: string, clientUuid: string, expenseId: string): void {
   const key = expenseIdMapKey(roomCode)
-  let mappings: Record<string, string> = {}
+  const mappings: Record<string, string> = {}
   try {
     const raw = localStorage.getItem(key)
     if (raw) {

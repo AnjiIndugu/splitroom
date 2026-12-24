@@ -1894,6 +1894,13 @@
   border-color: var(--neg-border);
 }
 
+.settlement-host-note {
+  align-self: center;
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.68rem;
+}
+
 .room-mobile-tabs {
   box-shadow: 0 -2px 8px rgba(15, 23, 42, 0.04);
 }

@@ -24,7 +24,7 @@ function avatarTone(name: string): number {
 
 function formatSplitSummary(expense: Expense): string {
   if (expense.type === 'transfer') {
-    return 'Cash advance'
+    return expense.rawMessage === 'Marked settled' ? 'Recorded settlement' : 'Cash advance'
   }
   if (expense.splits.length === 0) {
     return 'No participants'
@@ -98,7 +98,6 @@ export default function ExpenseCard({
     && trimmedAmount > 0
     && expense.splits.length > 0
   const isRecordedSettlement = expense.type === 'transfer'
-    && expense.description === 'Settlement payment'
     && expense.rawMessage === 'Marked settled'
 
   function beginEdit(): void {
@@ -198,7 +197,11 @@ export default function ExpenseCard({
           <>
             <div className="expense-card-main">
               <div>
-                {expense.type === 'transfer' && <span className="cash-advance-badge">Cash Advance</span>}
+                {expense.type === 'transfer' && (
+                  <span className="cash-advance-badge">
+                    {isRecordedSettlement ? 'SETTLEMENT' : 'Cash Advance'}
+                  </span>
+                )}
                 <h3>{expense.type === 'transfer' ? expense.description : expense.description || 'Expense'}</h3>
               </div>
               <strong className="currency">{formatINR(expense.amount)}</strong>

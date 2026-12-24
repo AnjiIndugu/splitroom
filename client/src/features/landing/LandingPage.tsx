@@ -735,7 +735,7 @@ export default function LandingPage() {
                   </span>
                   <span className="recent-trip-meta">
                     <span className="currency">{formatINR(room.totalSpend)}</span>
-                    <span>{room.memberCount} members</span>
+                    <span>{room.memberCount} {room.memberCount === 1 ? 'member' : 'members'}</span>
                   </span>
                   <ChevronRight size={16} strokeWidth={1.75} aria-hidden="true" />
                 </button>
@@ -766,7 +766,7 @@ export default function LandingPage() {
                 </span>
                 <span className="recent-trip-meta">
                   <span className="currency">{formatINR(recentRoom.totalSpend)}</span>
-                  <span>{recentRoom.memberCount} members</span>
+                  <span>{recentRoom.memberCount} {recentRoom.memberCount === 1 ? 'member' : 'members'}</span>
                 </span>
                 <ChevronRight size={16} strokeWidth={1.75} aria-hidden="true" />
               </button>
