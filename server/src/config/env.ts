@@ -3,7 +3,10 @@ import { z } from 'zod'
 
 const environmentSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']),
-  PORT: z.coerce.number().int().min(1).max(65535),
+  PORT: z.preprocess(
+    (value) => (value === undefined || value === '' ? 3001 : value),
+    z.coerce.number().int().min(1).max(65535),
+  ),
   DATABASE_URL: z.string().trim().min(1).url(),
   JWT_SECRET: z.string().min(32),
   CLIENT_ORIGIN: z.preprocess(
