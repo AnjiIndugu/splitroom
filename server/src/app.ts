@@ -44,3 +44,4 @@ app.use((_req, res) => res.status(404).json({
 app.use(errorHandler)
 
 export { app }
+export default app

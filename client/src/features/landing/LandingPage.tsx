@@ -49,6 +49,7 @@ interface ClaimRoom {
   room: Pick<Room, 'id' | 'roomCode' | 'title' | 'status' | 'participants'>
     & { allowNewJoins?: boolean; createdAt?: string }
   localState: PersistedRoomState | null
+  savedIdentity: Participant | null
   isRemote: boolean
 }
 
@@ -152,14 +153,16 @@ export default function LandingPage() {
     }
 
     let savedRoom: PersistedRoomState | null = null
+    let savedIdentity: Participant | null = null
     try {
       savedRoom = loadRoomState(normalizedRoomCode)
+      savedIdentity = getUserIdentity(normalizedRoomCode)
       setClaimRoom(savedRoom
-        ? { room: savedRoom.room, localState: savedRoom, isRemote: false }
+        ? { room: savedRoom.room, localState: savedRoom, savedIdentity, isRemote: false }
         : null)
       setSelectedParticipantId(savedRoom?.room.participants.find(
         (participant) => !participant.isClaimed && !participant.isHost,
-      )?.id ?? savedRoom?.room.participants[0]?.id ?? '')
+      )?.id ?? '')
       setRoomLookupError(savedRoom && savedRoom.room.status !== 'ACTIVE'
         ? 'This trip has ended and is locked.'
         : savedRoom ? '' : 'Checking for this room…')
@@ -174,7 +177,7 @@ export default function LandingPage() {
       if (sequence !== roomLookupSequence.current) {
         return
       }
-      showPreviewRoom(preview, savedRoom)
+      showPreviewRoom(preview, savedRoom, savedIdentity)
     } catch (error) {
       if (sequence !== roomLookupSequence.current) {
         return
@@ -182,7 +185,11 @@ export default function LandingPage() {
       if (error instanceof ApiError && error.status === 0) {
         if (!savedRoom) {
           setClaimRoom(null)
-          setRoomLookupError('No saved copy of this room is available offline.')
+          setRoomLookupError(
+            navigator.onLine
+              ? 'Could not reach the server. Check your connection and try again.'
+              : 'You are offline and this room has not been opened on this device yet.',
+          )
         }
       } else {
         setRoomLookupError(errorMessage(error))
@@ -194,14 +201,21 @@ export default function LandingPage() {
     }
   }
 
-  function showPreviewRoom(preview: RoomPreview, localState: PersistedRoomState | null): void {
+  function showPreviewRoom(
+    preview: RoomPreview,
+    localState: PersistedRoomState | null,
+    savedIdentity: Participant | null,
+  ): void {
     const participants: Participant[] = preview.participants.map((participant) => ({
       ...participant,
       roomId: localState?.room.id ?? `preview-${preview.roomCode}`,
     }))
+    const matchingSavedIdentity = savedIdentity
+      ? participants.find((participant) => participant.id === savedIdentity.id) ?? null
+      : null
     const selected = participants.find(
       (participant) => !participant.isClaimed && !participant.isHost,
-    )?.id ?? participants.find((participant) => !participant.isHost)?.id ?? ''
+    )?.id ?? ''
     setClaimRoom({
       room: {
         id: localState?.room.id ?? `preview-${preview.roomCode}`,
@@ -213,6 +227,7 @@ export default function LandingPage() {
         ...(localState ? { createdAt: localState.room.createdAt } : {}),
       },
       localState,
+      savedIdentity: matchingSavedIdentity,
       isRemote: true,
     })
     setSelectedParticipantId(selected)
@@ -463,6 +478,11 @@ export default function LandingPage() {
     )
     if (!selectedParticipant) {
       setClaimError('Choose a member profile to continue.')
+      return
+    }
+
+    if (claimRoom.isRemote && (selectedParticipant.isClaimed || selectedParticipant.isHost)) {
+      setClaimError('This profile is already claimed. Open this link in your original browser or ask the host to reset your slot.')
       return
     }
 
@@ -971,32 +991,59 @@ export default function LandingPage() {
 
                     {claimRoom?.room.status === 'ACTIVE' && (
                       <div className="claim-picker">
+                        {claimRoom.savedIdentity && claimRoom.localState && (
+                          <div className="claim-resume-banner">
+                            <p className="field-help">
+                              Already joined on this device as <strong>{claimRoom.savedIdentity.displayName}</strong>.
+                            </p>
+                            <button
+                              className="btn-primary landing-submit"
+                              type="button"
+                              onClick={() => handleResumeRoom(claimRoom.room.roomCode)}
+                            >
+                              Enter room as {claimRoom.savedIdentity.displayName}
+                              <ArrowRight size={16} strokeWidth={1.75} aria-hidden="true" />
+                            </button>
+                          </div>
+                        )}
+
                         <fieldset className="claim-member-list">
                           <legend>Who are you?</legend>
-                          {claimRoom.room.participants.map((participant) => (
-                            <label
-                              className={`claim-member${selectedParticipantId === participant.id
-                                ? ' is-selected'
-                                : ''}${!participant.isClaimed ? ' is-ghost' : ''}`}
-                              key={participant.id}
-                            >
-                              <input
-                                type="radio"
-                                name="room-member"
-                                value={participant.id}
-                                checked={selectedParticipantId === participant.id}
-                                onChange={() => {
-                                  setSelectedParticipantId(participant.id)
-                                  setClaimError('')
-                                }}
-                              />
-                              <span className="claim-member-name">{participant.displayName}</span>
-                              {!participant.isClaimed && (
-                                <span className="ghost-member-label">Unclaimed</span>
-                              )}
-                            </label>
-                          ))}
+                          {claimRoom.room.participants.map((participant) => {
+                            const isLocked = claimRoom.isRemote && (participant.isClaimed || participant.isHost)
+                            return (
+                              <label
+                                className={`claim-member${selectedParticipantId === participant.id
+                                  ? ' is-selected'
+                                  : ''}${!participant.isClaimed ? ' is-ghost' : ''}${isLocked ? ' is-disabled' : ''}`}
+                                key={participant.id}
+                              >
+                                <input
+                                  type="radio"
+                                  name="room-member"
+                                  value={participant.id}
+                                  disabled={isLocked}
+                                  checked={selectedParticipantId === participant.id}
+                                  onChange={() => {
+                                    setSelectedParticipantId(participant.id)
+                                    setClaimError('')
+                                  }}
+                                />
+                                <span className="claim-member-name">{participant.displayName}</span>
+                                {!participant.isClaimed && (
+                                  <span className="ghost-member-label">Unclaimed</span>
+                                )}
+                                {participant.isHost && (
+                                  <span className="ghost-member-label">Host</span>
+                                )}
+                                {!participant.isHost && participant.isClaimed && (
+                                  <span className="ghost-member-label">Claimed</span>
+                                )}
+                              </label>
+                            )
+                          })}
                         </fieldset>
+
                         <button
                           className="btn-primary landing-submit"
                           type="button"
@@ -1006,6 +1053,12 @@ export default function LandingPage() {
                           Claim selected profile
                           <Check size={16} strokeWidth={1.75} aria-hidden="true" />
                         </button>
+
+                        {!selectedParticipantId && !claimRoom.savedIdentity && (
+                          <p className="field-help">
+                            Already joined on another browser? Open the link there, or ask the Host to reset your slot.
+                          </p>
+                        )}
 
                         <div className="claim-new-member">
                           <span className="claim-divider">Or join with a new name</span>

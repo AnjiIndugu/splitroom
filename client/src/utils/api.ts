@@ -367,6 +367,17 @@ export async function claimParticipant(
   return result
 }
 
+export function resetParticipantClaim(
+  roomCode: string,
+  participantId: string,
+): Promise<ParticipantResult> {
+  return request<ParticipantResult>(
+    `/rooms/${codePath(roomCode)}/participants/${encodeURIComponent(participantId)}/reset-claim`,
+    { method: 'POST' },
+    'host',
+  )
+}
+
 export function updateRoomSettings(
   roomCode: string,
   settings: { status?: RoomStatus; allowNewJoins?: boolean },

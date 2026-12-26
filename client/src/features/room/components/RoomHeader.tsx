@@ -11,6 +11,8 @@ interface RoomHeaderProps {
   onOfflineModeChange: (enabled: boolean) => void
   participants: Participant[]
   onAddGhostMember: (displayName: string) => boolean | Promise<boolean>
+  canResetClaims?: boolean
+  onResetMemberClaim?: (participantId: string) => boolean | Promise<boolean>
   onOpenSettlements: () => void
 }
 
@@ -22,6 +24,8 @@ export default function RoomHeader({
   onOfflineModeChange,
   participants,
   onAddGhostMember,
+  canResetClaims = false,
+  onResetMemberClaim,
   onOpenSettlements,
 }: RoomHeaderProps) {
   const [copied, setCopied] = useState(false)
@@ -29,6 +33,7 @@ export default function RoomHeader({
   const [membersOpen, setMembersOpen] = useState(false)
   const [newMemberName, setNewMemberName] = useState('')
   const [memberError, setMemberError] = useState('')
+  const [resettingMemberId, setResettingMemberId] = useState<string | null>(null)
   const resetCopiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const membersControlRef = useRef<HTMLDivElement>(null)
   const membersButtonRef = useRef<HTMLButtonElement>(null)
@@ -94,6 +99,21 @@ export default function RoomHeader({
       setMemberError('Could not add that member. Check the room message below.')
     }
   }
+  async function resetMemberClaim(participant: Participant): Promise<void> {
+    if (!onResetMemberClaim || resettingMemberId) {
+      return
+    }
+    setResettingMemberId(participant.id)
+    setMemberError('')
+    try {
+      const ok = await onResetMemberClaim(participant.id)
+      if (!ok) {
+        setMemberError(`Could not reset ${participant.displayName}. Check the room message below.`)
+      }
+    } finally {
+      setResettingMemberId(null)
+    }
+  }
 
   return (
     <header className="room-header">
@@ -148,8 +168,21 @@ export default function RoomHeader({
                 {participants.map((participant) => (
                   <li key={participant.id}>
                     <span>{participant.displayName}{participant.isHost ? ' · Host' : ''}</span>
-                    <span className={participant.isClaimed ? 'member-claimed' : 'member-unclaimed'}>
-                      {participant.isClaimed ? 'Claimed' : 'Unclaimed'}
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem' }}>
+                      <span className={participant.isClaimed ? 'member-claimed' : 'member-unclaimed'}>
+                        {participant.isClaimed ? 'Claimed' : 'Unclaimed'}
+                      </span>
+                      {canResetClaims && onResetMemberClaim && !participant.isHost && participant.isClaimed && room.status === 'ACTIVE' && (
+                        <button
+                          className="btn-ghost"
+                          type="button"
+                          disabled={resettingMemberId === participant.id}
+                          onClick={() => void resetMemberClaim(participant)}
+                          aria-label={`Reset claim for ${participant.displayName}`}
+                        >
+                          {resettingMemberId === participant.id ? 'Resetting…' : 'Reset'}
+                        </button>
+                      )}
                     </span>
                   </li>
                 ))}

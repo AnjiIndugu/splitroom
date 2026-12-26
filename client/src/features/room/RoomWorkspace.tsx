@@ -24,6 +24,7 @@ import {
   getRoomSnapshot,
   getSettlement,
   isCloudRoom,
+  resetParticipantClaim,
   toggleSelfExpense,
   updateRoomSettings,
 } from '../../utils/api'
@@ -421,8 +422,42 @@ export default function RoomWorkspace() {
         participants: [...(roomStateRef.current ?? roomState).room.participants, participant],
       },
     })
-    if (saved && isCloud) {
+   if (saved && isCloud) {
       setRemoteTransfers(null)
+      void syncRoomFromServer(false)
+    }
+    return saved
+  }
+
+  async function handleResetMemberClaim(participantId: string): Promise<boolean> {
+    if (!roomState || roomState.room.status !== 'ACTIVE') {
+      return false
+    }
+    if (isCloud) {
+      if (!navigator.onLine || !networkOnline || offlineMode) {
+        setStorageError('Reconnect to reset a member claim in a cloud room.')
+        return false
+      }
+      try {
+        await resetParticipantClaim(roomCode, participantId)
+      } catch (error) {
+        setStorageError(getErrorMessage(error))
+        return false
+      }
+    }
+    const current = roomStateRef.current ?? roomState
+    const saved = persistRoomState({
+      ...current,
+      room: {
+        ...current.room,
+        participants: current.room.participants.map((participant) => (
+          participant.id === participantId
+            ? { ...participant, isClaimed: false }
+            : participant
+        )),
+      },
+    })
+    if (saved && isCloud) {
       void syncRoomFromServer(false)
     }
     return saved
@@ -971,7 +1006,7 @@ export default function RoomWorkspace() {
 
   return (
     <div className="room-workspace">
-      <RoomHeader
+     <RoomHeader
         room={roomState.room}
         offlineMode={offlineMode}
         pendingCount={pendingCount}
@@ -979,6 +1014,10 @@ export default function RoomWorkspace() {
         onOfflineModeChange={handleOfflineModeChange}
         participants={participants}
         onAddGhostMember={handleAddGhostMember}
+        canResetClaims={isCloud
+          ? Boolean(roomState.room.hostId && getHostAuth()?.host.id === roomState.room.hostId)
+          : isCurrentUserHost}
+        onResetMemberClaim={handleResetMemberClaim}
         onOpenSettlements={() => void handleOpenSettlements()}
       />
 
