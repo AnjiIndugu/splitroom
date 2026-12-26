@@ -18,14 +18,6 @@
 
 ---
 
-<p align="center">
-  <img src="docs/screenshots/settlement-modal.png" alt="Minimum-Transfer Settlement Modal and PDF Export" width="48%" />
-  <img src="docs/screenshots/mobile-offline.png" alt="Offline-First Mobile PWA Mode" width="48%" />
-</p>
-
-<p align="center">
-  <img src="docs/screenshots/room-workspace.png" alt="SplitRoom Chat-Speed Expense Ledger and Settlement View" width="100%" />
-</p>
 
 > **Instant Demo (No Signup Required):** Open **[splitroomapp.vercel.app](https://splitroomapp.vercel.app)** and click **"Explore demo room (GOA26X)"** to test natural-language parsing, live ledger recalculation, offline simulation, and PDF settlement exports immediately.
 
