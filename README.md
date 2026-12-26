@@ -12,7 +12,7 @@
 [![Tests](https://img.shields.io/badge/Vitest-54%2F54_Passing-6E9F18?style=for-the-badge&logo=vitest&logoColor=white)](#automated-test-coverage)
 [![License: MIT](https://img.shields.io/badge/License-MIT-f59e0b?style=for-the-badge)](./LICENSE)
 
-[Try Live App](https://splitroomapp.vercel.app) · [Explore Demo Room (`GOA26X`)](https://splitroomapp.vercel.app) · [Architecture](##system-architecture) · [Security Model](#security--data-integrity) · [Local Setup](#local-development)
+[Try Live App](https://splitroomapp.vercel.app) · [Explore Demo Room (`GOA26X`)](https://splitroomapp.vercel.app) 
 
 </div>
 
